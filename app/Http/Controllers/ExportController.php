@@ -14,13 +14,15 @@ class ExportController extends Controller
         $userId = $this->getUserId();
 
         if ($request->filled('year')) {
-            $year = filter_var($request->input('year'), FILTER_VALIDATE_INT);
-            abort_unless($year !== false && $year >= 2000 && $year <= 2100, 404);
+            $year = $this->validYear($request->query('year'));
+            abort_if($year === null, 404);
             $start = Carbon::create($year, 1, 1)->startOfDay();
             $end = Carbon::create($year, 12, 31)->endOfDay();
             $filename = "transactions_{$year}.csv";
         } else {
-            $month = $request->input('month', Carbon::now()->format('Y-m'));
+            // Bulan tidak valid: 404, jangan diam-diam mengunduh bulan lain.
+            $month = $request->filled('month') ? $this->validMonth($request->query('month')) : Carbon::now()->format('Y-m');
+            abort_if($month === null, 404);
             $start = Carbon::parse($month)->startOfMonth();
             $end = Carbon::parse($month)->endOfMonth();
             $filename = "transactions_{$month}.csv";
@@ -32,9 +34,24 @@ class ExportController extends Controller
             $file = fopen('php://output', 'w');
             fputcsv($file, ['Date', 'Type', 'Category', 'Note', 'Amount']);
             foreach ($transactions as $transaction) {
-                fputcsv($file, [$transaction->transaction_date->format('Y-m-d H:i:s'), ucfirst($transaction->type), $transaction->category?->name ?? 'Unknown', $transaction->note ?? '', $transaction->amount]);
+                fputcsv($file, [
+                    $transaction->transaction_date->format('Y-m-d H:i:s'),
+                    ucfirst($transaction->type),
+                    self::safeCell($transaction->category?->name ?? 'Unknown'),
+                    self::safeCell($transaction->note ?? ''),
+                    $transaction->amount,
+                ]);
             }
             fclose($file);
         }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    /**
+     * Cegah "CSV/formula injection": teks yang diawali = + - @ (atau tab/CR) dijalankan
+     * sebagai rumus oleh Excel/Sheets. Awali dengan ' supaya tampil sebagai teks biasa.
+     */
+    private static function safeCell(string $value): string
+    {
+        return preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value;
     }
 }

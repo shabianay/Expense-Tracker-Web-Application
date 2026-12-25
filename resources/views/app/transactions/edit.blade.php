@@ -13,6 +13,8 @@
             <h1 class="text-lg font-semibold text-gray-800">Edit Transaction</h1>
         </div>
 
+        <x-form-errors />
+
         {{-- Type Toggle --}}
         <div class="px-5 pt-4">
             <div class="flex rounded-xl p-1 gap-4">
@@ -144,12 +146,13 @@
     <script>
         function transactionForm() {
             return {
-                type: '{{ $transaction->type }}',
-                categoryId: {{ $transaction->category_id }},
-                note: @json($transaction->note),
-                amountStr: '{{ $transaction->amount }}',
-                date: '{{ $transaction->transaction_date->format('Y-m-d') }}',
-                time: '{{ $transaction->transaction_date->format('H:i') }}',
+                // Setelah validasi gagal, isi form dikembalikan dari old().
+                type: @json(old('type', $transaction->type)),
+                categoryId: @json((int) old('category_id', $transaction->category_id)),
+                note: @json((string) old('note', $transaction->note ?? '')),
+                amountStr: @json(is_numeric(old('amount')) ? (string) (float) old('amount') : (string) (float) $transaction->amount),
+                date: @json(old('date') ? substr(old('date'), 0, 10) : $transaction->transaction_date->format('Y-m-d')),
+                time: @json(old('date') ? substr(old('date'), 11, 5) : $transaction->transaction_date->format('H:i')),
 
                 init() {},
 

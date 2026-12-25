@@ -21,7 +21,7 @@ class TransactionController extends Controller
 
     public function create(Request $request)
     {
-        $type = $request->input('type', 'expense');
+        $type = $this->requestedType($request);
         $categories = Category::where('user_id', $this->getUserId())->orderBy('type')->orderBy('sort_order')->get();
 
         return view('app.transactions.create', compact('categories', 'type'));
@@ -29,13 +29,7 @@ class TransactionController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
-            'amount' => 'required|numeric|min:0.01',
-            'type' => 'required|in:income,expense',
-            'category_id' => ['required', Rule::exists('categories', 'id')->where('user_id', $this->getUserId())],
-            'note' => 'nullable|string|max:255',
-            'date' => 'required|date',
-        ]);
+        $validated = $request->validate($this->rules($request));
 
         Transaction::create([
             'user_id' => $this->getUserId(),
@@ -63,13 +57,7 @@ class TransactionController extends Controller
     {
         $this->ensureOwnedByUser($transaction);
 
-        $validated = $request->validate([
-            'amount' => 'required|numeric|min:0.01',
-            'type' => 'required|in:income,expense',
-            'category_id' => ['required', Rule::exists('categories', 'id')->where('user_id', $this->getUserId())],
-            'note' => 'nullable|string|max:255',
-            'date' => 'required|date',
-        ]);
+        $validated = $request->validate($this->rules($request));
 
         $transaction->update([
             'amount' => $validated['amount'],
@@ -80,6 +68,23 @@ class TransactionController extends Controller
         ]);
 
         return redirect()->route('dashboard')->with('success', 'Transaksi berhasil diperbarui.');
+    }
+
+    /** Aturan validasi untuk simpan & ubah transaksi. */
+    private function rules(Request $request): array
+    {
+        return [
+            // decimal(15,2): nilai di atas ini ditolak database (error 500 di MariaDB).
+            'amount' => 'required|numeric|min:0.01|max:9999999999999.99',
+            'type' => 'required|in:income,expense',
+            // Kategori harus milik pengguna ini dan sejenis dengan transaksinya.
+            'category_id' => ['required', Rule::exists('categories', 'id')
+                ->where('user_id', $this->getUserId())
+                ->where('type', (string) $request->input('type'))],
+            'note' => 'nullable|string|max:255',
+            // Kolom TIMESTAMP (MariaDB 11.4) hanya menampung 1970-2038.
+            'date' => 'required|date|after_or_equal:1970-01-02|before:2038-01-19',
+        ];
     }
 
     public function destroy(Transaction $transaction)

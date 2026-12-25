@@ -12,9 +12,10 @@ use Illuminate\Support\Facades\Route;
 // Auth Routes (Guest)
 Route::middleware('guest')->group(function () {
     Route::get('register', [RegisteredUserController::class, 'create'])->name('register');
-    Route::post('register', [RegisteredUserController::class, 'store']);
+    // Batasi pendaftaran massal dan tebak-tebakan password dari satu IP.
+    Route::post('register', [RegisteredUserController::class, 'store'])->middleware('throttle:6,1');
     Route::get('login', [AuthenticatedSessionController::class, 'create'])->name('login');
-    Route::post('login', [AuthenticatedSessionController::class, 'store']);
+    Route::post('login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:20,1');
 });
 
 // App Routes (Authenticated)
@@ -29,7 +30,7 @@ Route::middleware('auth')->group(function () {
 
     Route::resource('transactions', TransactionController::class);
     Route::resource('categories', CategoryController::class);
-    Route::post('/categories/reorder', [CategoryController::class, 'reorder'])->name('categories.reorder');
+    Route::post('/categories/reorder', [CategoryController::class, 'reorder'])->middleware('throttle:30,1')->name('categories.reorder');
     Route::get('/charts', [ChartController::class, 'index'])->name('charts.index');
     Route::get('/charts/yearly', [ChartController::class, 'yearly'])->name('charts.yearly');
     Route::get('/export', [ExportController::class, 'export'])->name('export');

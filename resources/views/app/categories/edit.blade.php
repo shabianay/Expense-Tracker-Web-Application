@@ -12,6 +12,8 @@
             </a>
             <h1 class="text-lg font-semibold text-gray-800">Edit Category</h1>
         </div>
+
+        <x-form-errors />
     </div>
 
     <form method="POST" action="{{ route('categories.update', $category) }}">

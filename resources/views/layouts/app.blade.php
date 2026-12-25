@@ -11,8 +11,10 @@
     <title>{{ config('app.name', 'Expense Tracker') }}</title>
 
     <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=figtree:400,500,600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700,800&display=swap" rel="stylesheet" />
 
+    {{-- Skrip khusus halaman (mis. Chart.js) harus jalan sebelum app.js yang menyalakan Alpine. --}}
+    @stack('head-scripts')
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script>
         if ('serviceWorker' in navigator) {

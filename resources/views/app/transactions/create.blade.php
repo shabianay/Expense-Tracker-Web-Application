@@ -13,6 +13,8 @@
             <h1 class="text-lg font-semibold text-gray-800">Add Transaction</h1>
         </div>
 
+        <x-form-errors />
+
         {{-- Type Toggle --}}
         <div class="px-5 pt-4">
             <div class="flex bg-white-100 rounded-xl p-1 gap-4">
@@ -126,18 +128,26 @@
     </div>
 
     <script>
+        function localDate() {
+            const d = new Date();
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        }
+
         function transactionForm() {
             return {
-                type: '{{ $type ?? 'expense' }}',
-                categoryId: null,
-                note: '',
-                amountStr: '0',
-                date: new Date().toISOString().split('T')[0],
-                time: new Date().toTimeString().slice(0, 5),
+                // Setelah validasi gagal, isi form dikembalikan dari old().
+                type: @json(old('type', $type)),
+                categoryId: @json(old('category_id') ? (int) old('category_id') : null),
+                note: @json((string) old('note', '')),
+                amountStr: @json(is_numeric(old('amount')) ? (string) (float) old('amount') : '0'),
+                // Tanggal & jam lokal perangkat. (toISOString() memakai UTC: di WIB, jam 00:00-06:59
+                // tanggalnya jadi kemarin.)
+                date: @json(old('date') ? substr(old('date'), 0, 10) : null) ?? localDate(),
+                time: @json(old('date') ? substr(old('date'), 11, 5) : null) ?? new Date().toTimeString().slice(0, 5),
 
                 init() {
                     const firstCategory = document.querySelector('[x-show="type === \'expense\'"]');
-                    if (firstCategory) {
+                    if (firstCategory && this.categoryId === null) {
                         this.categoryId = parseInt(firstCategory.getAttribute('x-bind@click')?.match(/\d+/)?.[0]) || null;
                     }
                 },

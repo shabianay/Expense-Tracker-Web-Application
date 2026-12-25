@@ -1,5 +1,9 @@
 @extends('layouts.app')
 
+@push('head-scripts')
+    @vite('resources/js/charts.js')
+@endpush
+
 @php
     $rupiah = fn ($value) => 'Rp '.number_format($value, 0, ',', '.');
     $yearUrl = fn ($y, $t = null) => route('charts.yearly', ['year' => $y, 'type' => $t ?? $type]);
@@ -165,11 +169,9 @@
             </a>
         </div>
     </div>
-
-    {{-- Chart.js hanya dimuat di halaman grafik --}}
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script>
-        (function () {
+        // Modul (charts.js) dijalankan setelah HTML selesai di-parse, sebelum DOMContentLoaded.
+        document.addEventListener('DOMContentLoaded', function () {
             const rupiah = (v) => 'Rp ' + new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(v);
             const compact = (v) => new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
             const months = @json($months);
@@ -215,6 +217,6 @@
                     },
                 });
             }
-        })();
+        });
     </script>
 @endsection

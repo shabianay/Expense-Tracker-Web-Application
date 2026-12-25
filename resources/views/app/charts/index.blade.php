@@ -1,5 +1,9 @@
 @extends('layouts.app')
 
+@push('head-scripts')
+    @vite('resources/js/charts.js')
+@endpush
+
 @section('content')
     <div x-data="chartsPage()" x-init="init()">
         {{-- Header --}}
@@ -80,15 +84,12 @@
             </div>
         </div>
     </div>
-
-    {{-- Chart.js hanya dimuat di halaman ini (sebelumnya di layout untuk semua halaman) --}}
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script>
         function chartsPage() {
             return {
-                month: '{{ $month }}',
+                month: @json($month),
                 monthLabel: '',
-                chartType: '{{ $type ?? 'expense' }}',
+                chartType: @json($type),
                 chart: null,
 
                 init() {
@@ -134,10 +135,10 @@
                     this.chart = new Chart(ctx, {
                         type: 'doughnut',
                         data: {
-                            labels: {!! json_encode(array_column($categoryBreakdown, 'name')) !!},
+                            labels: @json(array_column($categoryBreakdown, 'name')),
                             datasets: [{
-                                data: {!! json_encode(array_column($categoryBreakdown, 'amount')) !!},
-                                backgroundColor: {!! json_encode(array_column($categoryBreakdown, 'color')) !!},
+                                data: @json(array_column($categoryBreakdown, 'amount')),
+                                backgroundColor: @json(array_column($categoryBreakdown, 'color')),
                             }]
                         },
                         options: {

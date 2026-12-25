@@ -105,7 +105,7 @@ class AuthorizationTest extends TestCase
     {
         $this->actingAs($this->attacker)
             ->postJson('/categories/reorder', ['ids' => [$this->ownerCategory->id]])
-            ->assertOk();
+            ->assertUnprocessable(); // ID milik orang lain sekarang ditolak, bukan diam-diam diabaikan
 
         $this->assertEquals(1, $this->ownerCategory->fresh()->sort_order);
     }

@@ -23,3 +23,17 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+<IfModule mod_headers.c>
+    # Aset Vite di /build/assets/ memakai hash di nama file (berubah tiap build),
+    # jadi aman di-cache setahun: browser & aplikasi Android tidak perlu cek ulang tiap halaman.
+    <If "%{REQUEST_URI} =~ m#^/build/assets/#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
+    # Ikon jarang berubah: cache seminggu. (sw.js dan manifest tidak di-cache lama.)
+    <If "%{REQUEST_URI} =~ m#^/icons/#">
+        Header set Cache-Control "public, max-age=604800"
+    </If>
+    # File statis juga tidak boleh ditebak jenisnya oleh browser.
+    Header always set X-Content-Type-Options "nosniff"
+</IfModule>

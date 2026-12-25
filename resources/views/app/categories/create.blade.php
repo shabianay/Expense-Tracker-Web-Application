@@ -13,6 +13,8 @@
             <h1 class="text-lg font-semibold text-gray-800">Add Category</h1>
         </div>
 
+        <x-form-errors />
+
         <form method="POST" action="{{ route('categories.store') }}">
             @csrf
 

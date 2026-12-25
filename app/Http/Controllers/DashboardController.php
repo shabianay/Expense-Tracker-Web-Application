@@ -11,7 +11,7 @@ class DashboardController extends Controller
     public function index(Request $request)
     {
         $userId = $this->getUserId();
-        $month = $request->input('month', Carbon::now()->format('Y-m'));
+        $month = $this->requestedMonth($request);
         $startOfMonth = Carbon::parse($month)->startOfMonth();
         $endOfMonth = Carbon::parse($month)->endOfMonth();
 

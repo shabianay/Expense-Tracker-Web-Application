@@ -180,7 +180,7 @@
         function dashboard() {
             return {
                 showBalance: true,
-                month: '{{ $month }}',
+                month: @json($month),
                 monthLabel: '',
 
                 init() {

@@ -13,8 +13,8 @@ class ChartController extends Controller
     public function index(Request $request)
     {
         $userId = $this->getUserId();
-        $month = $request->input('month', Carbon::now()->format('Y-m'));
-        $type = $request->input('type', 'expense');
+        $month = $this->requestedMonth($request);
+        $type = $this->requestedType($request);
         $startOfMonth = Carbon::parse($month)->startOfMonth();
         $endOfMonth = Carbon::parse($month)->endOfMonth();
 
@@ -29,11 +29,7 @@ class ChartController extends Controller
         $balance = $totalIncome - $totalExpense;
         $dailySpent = $totalExpense / max(1, $startOfMonth->daysInMonth);
 
-        $categoryTotal = match ($type) {
-            'income' => $totalIncome,
-            'expense' => $totalExpense,
-            default => 0,
-        };
+        $categoryTotal = $type === 'income' ? $totalIncome : $totalExpense;
         $categoryBreakdown = $this->categoryBreakdown($userId, $type, $startOfMonth, $endOfMonth, $categoryTotal);
 
         $trendData = [];
@@ -55,8 +51,8 @@ class ChartController extends Controller
     public function yearly(Request $request)
     {
         $userId = $this->getUserId();
-        $year = $this->requestedYear($request);
-        $type = $request->input('type') === 'income' ? 'income' : 'expense';
+        $year = $this->validYear($request->query('year')) ?? Carbon::now()->year;
+        $type = $this->requestedType($request);
         $start = Carbon::create($year, 1, 1)->startOfDay();
         $end = Carbon::create($year, 12, 31)->endOfDay();
 
@@ -98,14 +94,6 @@ class ChartController extends Controller
             'year', 'type', 'months', 'totalIncome', 'totalExpense', 'balance',
             'averageExpense', 'monthsElapsed', 'categoryBreakdown', 'years'
         ));
-    }
-
-    /** Tahun dari ?year=, atau tahun ini kalau kosong/tidak masuk akal. */
-    private function requestedYear(Request $request): int
-    {
-        $year = filter_var($request->input('year'), FILTER_VALIDATE_INT);
-
-        return ($year !== false && $year >= 2000 && $year <= 2100) ? $year : Carbon::now()->year;
     }
 
     /** Total pemasukan & pengeluaran per bulan ("YYYY-MM") dalam satu query. */
