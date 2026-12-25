@@ -1,14 +1,16 @@
-# Deploy otomatis ke hosting setiap ada push ke main.
+# Deploy otomatis ke server (DirectAdmin, lewat SSH) setiap ada push ke main.
 #
-# 1. build  (Windows): jalankan scripts/build-deploy.ps1, sama persis dengan deploy manual:
-#                       test -> build aset -> susun htdocs -> periksa -> smoke test -> zip
-# 2. deploy (Linux):   upload ke htdocs lewat FTP. Hanya file yang berubah yang dikirim.
-#                       .env, database, dan sesi/log di server tidak disentuh.
+# 1. test   : jalankan test di SQLite dan MariaDB 11.4 (sama dengan produksi)
+# 2. build  : CSS/JS (Vite) + vendor tanpa paket dev -> release.tgz
+#             (server memakai Node 18 dan PHP tanpa proc_open, jadi build dilakukan di sini)
+# 3. deploy : kirim release.tgz lewat SSH, lalu jalankan scripts/deploy/remote-deploy.sh di server:
+#             maintenance mode -> git reset ke commit yang lolos test -> ganti vendor ->
+#             salin public/ ke public_html/ -> migrate -> optimize -> online lagi
 #
-# Perlu diisi sekali di GitHub: Settings > Secrets and variables > Actions
-#   Secrets  : FTP_SERVER, FTP_USERNAME, FTP_PASSWORD
-#   Variables: FTP_SERVER_DIR (default "htdocs/"), FTP_PROTOCOL (default "ftps"; isi "ftp"
-#              kalau hosting tidak mendukung FTPS), FTP_PORT (default 21)
+# Secrets (Settings > Secrets and variables > Actions):
+#   SSH_PRIVATE_KEY  kunci deploy (public key-nya terdaftar di DirectAdmin > SSH Keys)
+#   SSH_HOST, SSH_USER, SSH_PORT
+#   SSH_KNOWN_HOSTS  host key server, agar koneksi hanya ke server yang benar
 
 name: Deploy website
 
@@ -20,118 +22,195 @@ on:
       - '**/*.md'
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: 'Uji coba saja (tampilkan file yang akan di-upload, tanpa mengubah server)'
+      check_only:
+        description: 'Hanya cek koneksi & kondisi server (tidak mengubah apa pun)'
         type: boolean
         default: false
 
 permissions:
   contents: read
 
-# Jangan jalankan dua deploy bersamaan, dan jangan batalkan upload yang sedang berjalan.
+# Jangan jalankan dua deploy bersamaan, dan jangan batalkan deploy yang sedang berjalan.
 concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+env:
+  PHP_VERSION: '8.4'   # sama dengan server
+  NODE_VERSION: '22'
+
 jobs:
-  build:
-    name: Test & build paket
-    runs-on: windows-latest
-    timeout-minutes: 30
+  test:
+    name: Test (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        db: [sqlite, mariadb]
+    services:
+      mariadb:
+        image: ${{ matrix.db == 'mariadb' && 'mariadb:11.4' || '' }}
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: testing
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
-          php-version: '8.3'
-          extensions: mbstring, pdo_sqlite, sqlite3, fileinfo, openssl
-          tools: composer:v2
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, pdo_mysql, pdo_sqlite, intl, bcmath, zip, fileinfo
+          coverage: none
+
+      - name: Install dependency
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Siapkan .env sementara
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      - name: Jalankan test
+        env:
+          DB_CONNECTION: ${{ matrix.db == 'mariadb' && 'mysql' || 'sqlite' }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: ${{ matrix.db == 'mariadb' && 'testing' || ':memory:' }}
+          DB_USERNAME: root
+          DB_PASSWORD: root
+        run: php artisan test
+
+  build:
+    name: Build rilis
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, pdo_mysql, intl, bcmath, zip, fileinfo
           coverage: none
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Install dependency
+      - name: Build CSS/JS
         run: |
-          composer install --no-interaction --no-progress --prefer-dist
           npm ci
+          npm run build
+          test -f public/build/manifest.json
 
-      - name: Siapkan .env sementara untuk test (tidak ikut ke paket)
+      - name: vendor tanpa paket dev
+        run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist --no-scripts
+
+      - name: Paketkan vendor + public/build
         run: |
-          Copy-Item .env.example .env
-          php artisan key:generate --no-interaction
-
-      - name: Buat paket deploy (test, build, periksa, smoke test)
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deploy.ps1
+          tar -czf release.tgz vendor public/build
+          ls -lh release.tgz
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: htdocs
-          path: dist-web/expense-tracker-htdocs.zip
+          name: release
+          path: release.tgz
           retention-days: 7
           if-no-files-found: error
 
   deploy:
-    name: Upload ke hosting
+    name: Deploy ke server
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
     environment:
       name: production
       url: https://expensetracker.my.id/
     steps:
-      - name: Periksa secret FTP
+      - name: Periksa secret SSH
         env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
           missing=""
-          [ -z "$FTP_SERVER" ] && missing="$missing FTP_SERVER"
-          [ -z "$FTP_USERNAME" ] && missing="$missing FTP_USERNAME"
-          [ -z "$FTP_PASSWORD" ] && missing="$missing FTP_PASSWORD"
+          for v in SSH_PRIVATE_KEY SSH_HOST SSH_USER SSH_KNOWN_HOSTS; do
+            [ -z "${!v}" ] && missing="$missing $v"
+          done
           if [ -n "$missing" ]; then
-            echo "::error::Secret belum diisi:$missing. Isi di Settings > Secrets and variables > Actions."
+            echo "::error::Secret belum diisi:$missing"
             exit 1
           fi
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: htdocs
+          sparse-checkout: scripts/deploy
 
-      - name: Ekstrak paket
+      - name: Siapkan SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
         run: |
-          mkdir htdocs
-          unzip -q expense-tracker-htdocs.zip -d htdocs
-          test -f htdocs/index.php && test -f htdocs/.htaccess && test -f htdocs/vendor/autoload.php
-          test ! -e htdocs/.env && test ! -e htdocs/hot
-          echo "$(find htdocs -type f | wc -l) file siap di-upload"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host server
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $SSH_PORT
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 30
+            ServerAliveInterval 15
+          EOF
+          ssh server 'echo "SSH OK: $(whoami)@$(hostname)"'
 
-      - name: Upload lewat FTP (hanya file yang berubah)
-        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
+      - name: Cek kondisi server
+        run: |
+          ssh server 'bash -s' <<'EOF'
+          cd ~/domains/expensetracker.my.id
+          echo "Commit di server : $(git log -1 --format='%h %s')"
+          echo "Laravel          : $(php artisan --version 2>&1)"
+          echo "Perubahan lokal  : $(git status --porcelain --untracked-files=no | wc -l) file"
+          php artisan migrate:status --pending --no-ansi 2>&1 | tail -n +1 | head -20 || true
+          EOF
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.check_only != true }}
         with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
-          port: ${{ vars.FTP_PORT || 21 }}
-          local-dir: ./htdocs/
-          server-dir: ${{ vars.FTP_SERVER_DIR || 'htdocs/' }}
-          dry-run: ${{ inputs.dry_run == true }}
-          # Default action ini melewatkan file .git*; storage/**/.gitignore perlu ikut agar
-          # folder storage terbentuk di server baru.
-          exclude: |
-            **/.git/**
-          log-level: minimal
-          timeout: 120000
+          name: release
+
+      - name: Deploy
+        if: ${{ inputs.check_only != true }}
+        run: |
+          REMOTE_TGZ="domains/expensetracker.my.id/.deploy-release.tgz"
+          ssh server "cat > $REMOTE_TGZ" < release.tgz
+          ssh server "DEPLOY_SHA=${{ github.sha }} RELEASE_TGZ=\$HOME/$REMOTE_TGZ bash -s" < scripts/deploy/remote-deploy.sh
 
       - name: Cek website
-        if: ${{ inputs.dry_run != true }}
+        if: ${{ inputs.check_only != true }}
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 https://expensetracker.my.id/login || true)
-          echo "GET /login -> $code"
-          if [ "$code" != "200" ]; then
-            echo "::warning::/login membalas $code. Bisa karena perlindungan bot hosting; cek manual di browser."
+          code=$(ssh server "curl -s -o /dev/null -w '%{http_code}' --max-time 30 https://expensetracker.my.id/login" || echo 000)
+          echo "GET /login (dari server) -> $code"
+          if [ "${code:0:1}" = "5" ]; then
+            echo "::error::Website membalas $code setelah deploy. Cek storage/logs/laravel.log di server."
+            exit 1
+          elif [ "$code" != "200" ]; then
+            echo "::warning::/login membalas $code (bisa karena perlindungan bot hosting). Cek manual di browser."
           fi

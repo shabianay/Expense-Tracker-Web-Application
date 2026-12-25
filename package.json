@@ -4,8 +4,7 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite",
-        "deploy:package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-deploy.ps1"
+        "dev": "vite"
     },
     "devDependencies": {
         "@tailwindcss/forms": "^0.5.2",
