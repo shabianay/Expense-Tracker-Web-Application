@@ -42,13 +42,14 @@ mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
 OPT_FILE="$(mktemp "$BACKUP_DIR/.client-XXXXXX")"
-PHP_FILE="$(mktemp "$BACKUP_DIR/.config-XXXXXX")"
 TMP_FILE=""
-cleanup() { rm -f "$OPT_FILE" "$PHP_FILE" ${TMP_FILE:+"$TMP_FILE"}; }
+cleanup() { rm -f "$OPT_FILE" ${TMP_FILE:+"$TMP_FILE"}; }
 trap cleanup EXIT
 
 # Baca koneksi database dari Laravel, tulis file opsi [client], cetak nama database.
-cat > "$PHP_FILE" <<'PHP'
+# Kode PHP dikirim lewat stdin, bukan file sementara: perlindungan PHP di hosting ini
+# (Imunify360) diam-diam memblokir penulisan file oleh skrip PHP tanpa ekstensi .php.
+IFS= read -r -d '' PHP_CODE <<'PHP' || true
 <?php
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
@@ -72,9 +73,10 @@ file_put_contents($argv[1], implode("\n", $lines)."\n");
 echo $c['database'];
 PHP
 
-DB_NAME="$(cd "$APP_DIR" && "$PHP_BIN" -d display_errors=stderr "$PHP_FILE" "$OPT_FILE" </dev/null)" \
+DB_NAME="$(cd "$APP_DIR" && printf '%s' "$PHP_CODE" | "$PHP_BIN" -d display_errors=stderr -- "$OPT_FILE")" \
     || fail "gagal membaca konfigurasi database Laravel"
 [ -n "$DB_NAME" ] || fail "nama database kosong"
+grep -q '^password=' "$OPT_FILE" || fail "file opsi database tidak tertulis"
 
 OUT="$BACKUP_DIR/expensetracker-$TYPE-$(date +%Y%m%d-%H%M%S).sql.gz"
 TMP_FILE="$OUT.part"
