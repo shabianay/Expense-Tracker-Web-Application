@@ -1,0 +1,53 @@
+# .htaccess untuk htdocs di hosting (seluruh Laravel ada di dalam htdocs).
+# Disalin otomatis oleh scripts/build-deploy.ps1.
+
+<IfModule mod_rewrite.c>
+    <IfModule mod_negotiation.c>
+        Options -MultiViews -Indexes
+    </IfModule>
+
+    RewriteEngine On
+
+    # --- Keamanan ---------------------------------------------------------
+    # Kode Laravel ikut berada di folder publik, jadi blokir akses langsung ke
+    # folder & file internal. PHP tetap bisa memuatnya dari disk.
+    RewriteRule ^(app|bootstrap|config|database|lang|resources|routes|storage|tests|vendor)(/|$) - [F,L]
+    RewriteRule ^(artisan|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|vite\.config\.js|postcss\.config\.js|tailwind\.config\.js|hot)$ - [F,L]
+    # File tersembunyi (.env, .git, ...) kecuali .well-known (dipakai untuk SSL)
+    RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
+
+    # --- Aturan bawaan Laravel --------------------------------------------
+    # Handle Authorization Header
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Handle X-XSRF-Token Header
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # Redirect Trailing Slashes If Not A Folder...
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} (.+)/$
+    RewriteRule ^ %1 [L,R=301]
+
+    # Send Requests To Front Controller...
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+</IfModule>
+
+# --- Kecepatan: cache di browser / WebView aplikasi ------------------------
+<IfModule mod_headers.c>
+    # Aset hasil Vite punya hash di nama file (app-AbC123xY.js): aman di-cache 1 tahun.
+    <FilesMatch "-[A-Za-z0-9_-]{8}\.(js|css)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+    # Ikon & logo: 7 hari
+    <FilesMatch "\.(png|ico|webp|svg|webmanifest)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css application/javascript text/javascript application/json image/svg+xml application/manifest+json
+</IfModule>

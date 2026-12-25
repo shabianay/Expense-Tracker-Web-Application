@@ -129,6 +129,42 @@ npm run dev
 npm run build
 ```
 
+## Deploy ke Hosting
+
+Di hosting, seluruh Laravel ditaruh di dalam `htdocs`. Paket siap-upload dibuat dengan satu perintah:
+
+```bash
+npm run deploy:package
+```
+
+Script `scripts/build-deploy.ps1` akan:
+
+1. Menjalankan test (deploy batal kalau ada yang gagal)
+2. Build CSS/JS
+3. Menyalin aplikasi tanpa `.env`, database, log, dan file development
+4. `composer install --no-dev` dengan autoloader teroptimasi
+5. Membuat cache route & event (Laravel boot lebih cepat)
+6. Menyusun `htdocs`: `index.php` + `.htaccess` (blokir akses ke `vendor/`, `storage/`, `.env`, dll. dan cache browser untuk aset)
+7. Memeriksa paket dan menjalankan smoke test di server PHP lokal
+
+Hasil: `dist-web/htdocs/` dan `dist-web/expense-tracker-htdocs.zip`. Upload isinya ke `htdocs` di hosting (timpa file lama).
+`.env`, database, dan isi `storage/` di server tidak ikut ditimpa.
+
+Selalu deploy lewat script ini. Jangan upload file `public/hot`: file itu membuat website memuat CSS/JS dari `localhost`.
+
+Pengaturan `.env` di server yang disarankan:
+
+```env
+APP_ENV=production
+APP_DEBUG=false
+SESSION_DRIVER=file
+CACHE_STORE=file
+```
+
+## Aplikasi Android
+
+Folder `android/` berisi aplikasi Android (WebView) untuk https://expensetracker.my.id/. Lihat `android/README.md`.
+
 ## Testing
 
 ```bash
@@ -159,7 +195,7 @@ File akan diunduh dalam format CSV.
 
 ## Catatan Aplikasi
 
-Saat ini aplikasi berjalan sebagai single-user app menggunakan default user yang dibuat otomatis oleh controller. Fitur login/register belum aktif.
+Aplikasi mendukung banyak pengguna (register, login, logout). Setiap pengguna hanya melihat transaksi dan kategorinya sendiri.
 
 ## Optimasi Performa
 
@@ -169,4 +205,4 @@ Project sudah menggunakan eager loading pada relasi kategori transaksi dan index
 - `category_id`
 - `transaction_date`
 
-Query chart tren bulanan juga sudah dioptimasi agar agregasi 6 bulan dilakukan dalam satu query.
+Query chart tren bulanan juga sudah dioptimasi agar agregasi 6 bulan dilakukan dalam satu query. Total bulan ini di dashboard dan grafik diambil dari query yang sama (dashboard & grafik masing-masing 2 query). Chart.js hanya dimuat di halaman grafik.

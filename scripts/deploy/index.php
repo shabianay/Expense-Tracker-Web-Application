@@ -1,5 +1,12 @@
 <?php
 
+/*
+ * Entry point untuk hosting yang seluruh Laravel-nya ada di dalam htdocs
+ * (vendor/, bootstrap/, storage/ berada di sebelah file ini).
+ * Disalin otomatis oleh scripts/build-deploy.ps1. Jangan dipakai untuk lokal:
+ * development lokal tetap memakai public/index.php.
+ */
+
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 
