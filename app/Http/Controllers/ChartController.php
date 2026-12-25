@@ -17,12 +17,29 @@ class ChartController extends Controller
         $startOfMonth = Carbon::parse($month)->startOfMonth();
         $endOfMonth = Carbon::parse($month)->endOfMonth();
 
-        $totalIncome = Transaction::where('user_id', $userId)->where('type', 'income')->whereBetween('transaction_date', [$startOfMonth, $endOfMonth])->sum('amount');
-        $totalExpense = Transaction::where('user_id', $userId)->where('type', 'expense')->whereBetween('transaction_date', [$startOfMonth, $endOfMonth])->sum('amount');
+        // Total per bulan untuk 6 bulan terakhir (termasuk bulan ini) dalam satu query.
+        // Total bulan ini diambil dari hasil yang sama (sebelumnya 3 query SUM terpisah).
+        $trendStartDate = Carbon::parse($month)->subMonths(5)->startOfMonth();
+        $monthlyTotals = Transaction::where('user_id', $userId)
+            ->whereBetween('transaction_date', [$trendStartDate, $endOfMonth])
+            ->selectRaw($this->yearMonthExpression('transaction_date').' as month')
+            ->selectRaw("SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income")
+            ->selectRaw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense")
+            ->groupBy('month')
+            ->get()
+            ->keyBy('month');
+
+        $current = $monthlyTotals[$startOfMonth->format('Y-m')] ?? null;
+        $totalIncome = (float) ($current->income ?? 0);
+        $totalExpense = (float) ($current->expense ?? 0);
         $balance = $totalIncome - $totalExpense;
         $dailySpent = $totalExpense / max(1, $startOfMonth->daysInMonth);
 
-        $categoryTotal = Transaction::where('user_id', $userId)->where('type', $type)->whereBetween('transaction_date', [$startOfMonth, $endOfMonth])->sum('amount');
+        $categoryTotal = match ($type) {
+            'income' => $totalIncome,
+            'expense' => $totalExpense,
+            default => 0,
+        };
         $categoryBreakdown = Transaction::where('transactions.user_id', $userId)
             ->where('transactions.type', $type)
             ->whereBetween('transaction_date', [$startOfMonth, $endOfMonth])
@@ -40,17 +57,6 @@ class ChartController extends Controller
             ])
             ->all();
 
-        $trendStartDate = Carbon::parse($month)->subMonths(5)->startOfMonth();
-        $trendEndDate = Carbon::parse($month)->endOfMonth();
-        $monthlyTotals = Transaction::where('user_id', $userId)
-            ->whereBetween('transaction_date', [$trendStartDate, $trendEndDate])
-            ->selectRaw("strftime('%Y-%m', transaction_date) as month")
-            ->selectRaw("SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END) as income")
-            ->selectRaw("SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END) as expense")
-            ->groupBy('month')
-            ->get()
-            ->keyBy('month');
-
         $trendData = [];
         for ($i = 5; $i >= 0; $i--) {
             $trendMonth = Carbon::parse($month)->subMonths($i);
@@ -64,5 +70,15 @@ class ChartController extends Controller
         $summaryTable = $trendData;
 
         return view('app.charts.index', compact('month', 'totalIncome', 'totalExpense', 'balance', 'dailySpent', 'categoryBreakdown', 'trendData', 'summaryTable', 'type'));
+    }
+
+    /** Ekspresi SQL "YYYY-MM" yang jalan di SQLite, MySQL/MariaDB, dan PostgreSQL. */
+    private function yearMonthExpression(string $column): string
+    {
+        return match (DB::connection()->getDriverName()) {
+            'mysql', 'mariadb' => "DATE_FORMAT({$column}, '%Y-%m')",
+            'pgsql' => "TO_CHAR({$column}, 'YYYY-MM')",
+            default => "strftime('%Y-%m', {$column})",
+        };
     }
 }
