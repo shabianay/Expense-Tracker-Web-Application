@@ -20,6 +20,12 @@
         </div>
 
         <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
+            @if (session('status'))
+                <div class="mb-4 rounded-xl bg-green-50 border border-green-200 px-4 py-3 text-sm text-green-700" role="status">
+                    {{ session('status') }}
+                </div>
+            @endif
+
             <form method="POST" action="{{ route('login') }}" class="space-y-4">
                 @csrf
 
@@ -46,6 +52,7 @@
                         <input type="checkbox" name="remember" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
                         <span>Ingat Saya</span>
                     </label>
+                    <a href="{{ route('password.request') }}" class="text-blue-600 font-semibold hover:underline">Lupa password?</a>
                 </div>
 
                 <button type="submit"

@@ -14,6 +14,7 @@ Aplikasi pencatatan pemasukan dan pengeluaran berbasis Laravel. Project ini dibu
 - Reorder kategori
 - Grafik breakdown kategori dan tren bulanan
 - Export transaksi bulanan ke CSV
+- Lupa password: link reset dikirim lewat email
 - Tampilan responsive/mobile-first menggunakan Tailwind CSS
 
 ## Tech Stack
@@ -202,6 +203,28 @@ php artisan up
 
 Backup ini tersimpan di server yang sama. Untuk cadangan di luar server, unduh sesekali
 file terbaru dari `db-backups/expensetracker/` (DirectAdmin > File Manager).
+
+### Email (Lupa Password)
+
+Fitur **Lupa password?** di halaman login mengirim link reset (berlaku 60 menit, sekali pakai)
+lewat SMTP akun email domain di DirectAdmin. Isi di `.env` server:
+
+```env
+MAIL_MAILER=smtp
+MAIL_SCHEME=smtps
+MAIL_HOST=nama-host-mail-server   # harus sama dengan nama di sertifikat SSL mail server
+MAIL_PORT=465
+MAIL_USERNAME=noreply@expensetracker.my.id
+MAIL_PASSWORD="password akun email"
+MAIL_FROM_ADDRESS=noreply@expensetracker.my.id
+MAIL_FROM_NAME="Expense Tracker"
+```
+
+Setelah mengubah `.env`, jalankan `php artisan config:cache` (atau deploy ulang), karena
+konfigurasi di server di-cache. Kalau email gagal dikirim, pengguna melihat pesan "coba lagi"
+dan detail error tercatat di `storage/logs/laravel.log`.
+
+Agar email tidak masuk spam, aktifkan DKIM untuk domain (DirectAdmin > E-Mail Manager / DNS Management).
 
 ## Aplikasi Android
 
