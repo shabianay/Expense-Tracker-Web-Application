@@ -90,6 +90,8 @@
         </div>
     </div>
 
+    {{-- Chart.js hanya dimuat di halaman ini (sebelumnya di layout untuk semua halaman) --}}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <script>
         function chartsPage() {
             return {
