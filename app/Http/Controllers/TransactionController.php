@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Transaction;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TransactionController extends Controller
 {
@@ -31,7 +32,7 @@ class TransactionController extends Controller
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'type' => 'required|in:income,expense',
-            'category_id' => 'required|exists:categories,id',
+            'category_id' => ['required', Rule::exists('categories', 'id')->where('user_id', $this->getUserId())],
             'note' => 'nullable|string|max:255',
             'date' => 'required|date',
         ]);
@@ -50,8 +51,7 @@ class TransactionController extends Controller
 
     public function edit(Transaction $transaction)
     {
-        // No auth check needed, assuming single user or public access
-        // abort_unless($transaction->user_id === $this->getUserId(), 403);
+        $this->ensureOwnedByUser($transaction);
 
         $type = $transaction->type;
         $categories = Category::where('user_id', $this->getUserId())->orderBy('type')->orderBy('sort_order')->get();
@@ -61,13 +61,12 @@ class TransactionController extends Controller
 
     public function update(Request $request, Transaction $transaction)
     {
-        // No auth check needed, assuming single user or public access
-        // abort_unless($transaction->user_id === $this->getUserId(), 403);
+        $this->ensureOwnedByUser($transaction);
 
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'type' => 'required|in:income,expense',
-            'category_id' => 'required|exists:categories,id',
+            'category_id' => ['required', Rule::exists('categories', 'id')->where('user_id', $this->getUserId())],
             'note' => 'nullable|string|max:255',
             'date' => 'required|date',
         ]);
@@ -85,8 +84,7 @@ class TransactionController extends Controller
 
     public function destroy(Transaction $transaction)
     {
-        // No auth check needed, assuming single user or public access
-        // abort_unless($transaction->user_id === $this->getUserId(), 403);
+        $this->ensureOwnedByUser($transaction);
 
         $transaction->delete();
 

@@ -55,16 +55,14 @@ class CategoryController extends Controller
 
     public function edit(Category $category)
     {
-        // No auth check needed, assuming single user or public access
-        // abort_unless($category->user_id === $this->getUserId(), 403);
+        $this->ensureOwnedByUser($category);
 
         return view('app.categories.edit', compact('category'));
     }
 
     public function update(Request $request, Category $category)
     {
-        // No auth check needed, assuming single user or public access
-        // abort_unless($category->user_id === $this->getUserId(), 403);
+        $this->ensureOwnedByUser($category);
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -85,8 +83,7 @@ class CategoryController extends Controller
 
     public function destroy(Category $category)
     {
-        // No auth check needed, assuming single user or public access
-        // abort_unless($category->user_id === $this->getUserId(), 403);
+        $this->ensureOwnedByUser($category);
 
         $userId = $this->getUserId();
         $uncategorized = Category::firstOrCreate(
