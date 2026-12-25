@@ -14,6 +14,7 @@
 #   RELEASE_TGZ  path tarball berisi vendor/ dan public/build/ (wajib)
 #   APP_DIR      default: ~/domains/expensetracker.my.id
 #   WEB_DIR      default: $APP_DIR/public_html
+#   PRE_DEPLOY_BACKUPS  jumlah backup database pra-deploy yang disimpan (default 10)
 
 set -euo pipefail
 
@@ -55,13 +56,22 @@ fi
 php artisan down --retry=15 --refresh=15 >/dev/null 2>&1 || true
 trap 'php artisan up >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
 
-# --- 3. Kode -----------------------------------------------------------------
+# --- 3. Backup database (sebelum kode atau database diubah) ---------------
+# Pakai backup-db.sh dari commit yang akan di-deploy, supaya perbaikannya langsung berlaku.
+log "Backup database"
+git show "$SHA:scripts/deploy/backup-db.sh" > "$TMP/backup-db.sh" 2>/dev/null \
+    || cp scripts/deploy/backup-db.sh "$TMP/backup-db.sh" 2>/dev/null \
+    || fail "scripts/deploy/backup-db.sh tidak ditemukan"
+APP_DIR="$APP_DIR" bash "$TMP/backup-db.sh" pre-deploy "${PRE_DEPLOY_BACKUPS:-10}" </dev/null \
+    || fail "backup database gagal; deploy dibatalkan, kode dan database tidak diubah"
+
+# --- 4. Kode -----------------------------------------------------------------
 log "Update kode: $(git rev-parse --short HEAD) -> ${SHA:0:7}"
 git reset --hard --quiet "$SHA"
 # File "hot" membuat Laravel memuat CSS/JS dari Vite dev server (localhost): jangan sampai ada.
 rm -f public/hot
 
-# --- 4. vendor/ (dibuat di CI, composer install --no-dev) -------------------
+# --- 5. vendor/ (dibuat di CI, composer install --no-dev) -------------------
 log "Ganti vendor/"
 rm -rf vendor.old
 [ -d vendor ] && mv vendor vendor.old
@@ -70,7 +80,7 @@ mv "$TMP/vendor" vendor
 rm -f bootstrap/cache/packages.php bootstrap/cache/services.php
 php artisan package:discover --no-ansi >/dev/null
 
-# --- 5. Aset: public/build lalu salin public/ ke document root --------------
+# --- 6. Aset: public/build lalu salin public/ ke document root --------------
 log "Salin aset ke $(basename "$WEB_DIR")/"
 rm -rf public/build
 mv "$TMP/public/build" public/build
@@ -85,14 +95,14 @@ mv "$WEB_DIR/build.new" "$WEB_DIR/build"
 rm -rf "$WEB_DIR/build.old"
 rm -f "$WEB_DIR/hot"
 
-# --- 6. Database & cache Laravel --------------------------------------------
+# --- 7. Database & cache Laravel --------------------------------------------
 log "Migrasi database"
 php artisan migrate --force --no-interaction --no-ansi
 
 log "Cache config, route, event, view"
 php artisan optimize --no-ansi >/dev/null
 
-# --- 7. Online lagi -----------------------------------------------------------
+# --- 8. Online lagi -----------------------------------------------------------
 php artisan up --no-ansi >/dev/null
 trap - EXIT
 rm -rf "$TMP" vendor.old "$RELEASE"

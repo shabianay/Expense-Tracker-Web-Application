@@ -172,6 +172,37 @@ APP_ENV=production
 APP_DEBUG=false
 ```
 
+### Backup Database
+
+`scripts/deploy/backup-db.sh` membuat backup MariaDB (`.sql.gz`) di server, di
+`~/db-backups/expensetracker/` (di luar folder website, hanya bisa dibaca akun sendiri):
+
+| Kapan | Nama file | Disimpan |
+|---|---|---|
+| Sebelum setiap deploy (deploy batal kalau backup gagal) | `expensetracker-pre-deploy-*.sql.gz` | 10 terakhir |
+| Setiap hari jam 03:30 WIB (cron) | `expensetracker-daily-*.sql.gz` | 14 terakhir |
+
+Setiap deploy menampilkan backup harian terakhir dan memberi peringatan kalau umurnya lebih dari 2 hari.
+
+Cron harian (DirectAdmin > Cron Jobs, atau `crontab -e` lewat SSH):
+
+```cron
+30 3 * * * /bin/bash $HOME/domains/expensetracker.my.id/scripts/deploy/backup-db.sh daily 14 >> $HOME/domains/expensetracker.my.id/storage/logs/db-backup.log 2>&1 # expensetracker-db-backup
+```
+
+Backup manual: `bash ~/domains/expensetracker.my.id/scripts/deploy/backup-db.sh manual 5`
+
+Restore (**menimpa isi database**; buat backup manual dulu):
+
+```bash
+php artisan down
+gunzip -c ~/db-backups/expensetracker/expensetracker-daily-YYYYmmdd-HHMMSS.sql.gz | mariadb -u USER_DB -p NAMA_DATABASE
+php artisan up
+```
+
+Backup ini tersimpan di server yang sama. Untuk cadangan di luar server, unduh sesekali
+file terbaru dari `db-backups/expensetracker/` (DirectAdmin > File Manager).
+
 ## Aplikasi Android
 
 Folder `android/` berisi aplikasi Android (WebView) untuk https://expensetracker.my.id/. Lihat `android/README.md`.

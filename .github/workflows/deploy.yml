@@ -188,7 +188,16 @@ jobs:
           echo "Commit di server : $(git log -1 --format='%h %s')"
           echo "Laravel          : $(php artisan --version 2>&1)"
           echo "Perubahan lokal  : $(git status --porcelain --untracked-files=no | wc -l) file"
-          php artisan migrate:status --pending --no-ansi 2>&1 | tail -n +1 | head -20 || true
+          php artisan migrate:status --pending --no-ansi 2>&1 | head -20 || true
+          latest=$(ls -1t ~/db-backups/expensetracker/expensetracker-daily-*.sql.gz 2>/dev/null | head -1)
+          if [ -z "$latest" ]; then
+            echo "::warning::Belum ada backup database harian. Cek cron backup-db.sh di server (lihat README)."
+          else
+            echo "Backup harian    : $(basename "$latest") ($(du -h "$latest" | cut -f1))"
+            if [ -n "$(find "$latest" -mmin +2880)" ]; then
+              echo "::warning::Backup database harian terakhir lebih dari 2 hari lalu. Cek cron backup-db.sh di server."
+            fi
+          fi
           EOF
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
