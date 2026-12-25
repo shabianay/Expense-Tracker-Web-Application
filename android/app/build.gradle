@@ -1,0 +1,81 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appUrl = (project.findProperty('APP_URL') ?: 'https://expensetracker.my.id/').toString()
+def appHost = new URI(appUrl).host
+
+// Kunci rilis dibaca dari keystore.properties (tidak ikut di-commit).
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace = 'id.my.expensetracker'
+    compileSdk = 34
+    buildToolsVersion = '36.0.0'
+
+    defaultConfig {
+        applicationId = 'id.my.expensetracker'
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 2
+        versionName = '1.1.0'
+
+        buildConfigField 'String', 'APP_URL', "\"${appUrl}\""
+        buildConfigField 'String', 'APP_HOST', "\"${appHost}\""
+        manifestPlaceholders = [appHost: appHost]
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile = rootProject.file(keystoreProps['storeFile'])
+                storePassword = keystoreProps['storePassword']
+                keyAlias = keystoreProps['keyAlias']
+                keyPassword = keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // R8: buang kode & resource yang tidak terpakai, optimasi bytecode
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+
+    // Tidak perlu metadata dependency di dalam APK
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    // Tidak ada library dengan terjemahan; batasi resource ke bahasa yang dipakai
+    androidResources {
+        localeFilters += ['in', 'en']
+    }
+
+    // Metadata Kotlin tidak dibutuhkan aplikasi Java ini
+    packaging {
+        resources {
+            excludes += ['kotlin/**', 'META-INF/*.kotlin_module', 'META-INF/*.version', 'DebugProbesKt.bin']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
