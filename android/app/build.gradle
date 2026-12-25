@@ -21,8 +21,8 @@ android {
         applicationId = 'id.my.expensetracker'
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = '1.1.1'
+        versionCode = 4
+        versionName = '1.2.0'
 
         buildConfigField 'String', 'APP_URL', "\"${appUrl}\""
         buildConfigField 'String', 'APP_HOST', "\"${appHost}\""
@@ -78,4 +78,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Tarik-untuk-refresh (komponen standar Android)
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
 }

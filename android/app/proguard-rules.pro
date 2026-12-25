@@ -4,3 +4,8 @@
     public static int v(...);
     public static int d(...);
 }
+
+# Method yang dipanggil dari JavaScript lewat addJavascriptInterface
+-keepclassmembers class id.my.expensetracker.MainActivity$PageBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -32,6 +33,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
 /**
  * Membungkus website Expense Tracker (Laravel) dalam WebView.
  * URL diatur lewat APP_URL di gradle.properties.
@@ -40,19 +43,41 @@ public class MainActivity extends Activity {
 
     private static final int BRAND = 0xFF2563EB;
 
+    /**
+     * Dipasang di setiap halaman: saat jari menyentuh layar, cek apakah sentuhan ada di
+     * elemen yang sedang di-scroll atau elemen "fixed" (modal, keypad, navbar bawah).
+     * Kalau ya, tarik-untuk-refresh dimatikan agar tidak bentrok.
+     */
+    private static final String PULL_GUARD_JS =
+            "(function(){if(window.__etPullGuard)return;window.__etPullGuard=1;"
+            + "document.addEventListener('touchstart',function(e){var b=false;"
+            + "for(var n=e.target;n&&n.nodeType===1;n=n.parentElement){"
+            + "if(n.scrollTop>0){b=true;break;}"
+            + "var p=getComputedStyle(n).position;if(p==='fixed'||p==='sticky'){b=true;break;}}"
+            + "if(window.ETApp)ETApp.setPullBlocked(b);},{capture:true,passive:true});})();";
+
     private WebView webView;
+    private SwipeRefreshLayout swipeRefresh;
     private ProgressBar progressBar;
     private View errorView;
+    /** Diisi dari JavaScript (thread lain), dibaca di UI thread. */
+    private volatile boolean pullBlockedByPage = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true); // inspect lewat chrome://inspect
+        }
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFFF3F4F6);
 
         webView = new WebView(this);
-        root.addView(webView, new FrameLayout.LayoutParams(
+        swipeRefresh = new SwipeRefreshLayout(this);
+        swipeRefresh.addView(webView, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(swipeRefresh, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -69,6 +94,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         setupWebView();
+        setupPullToRefresh();
         setupBackNavigation();
 
         if (savedInstanceState != null) {
@@ -117,18 +143,36 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                progressBar.setVisibility(View.VISIBLE);
+                pullBlockedByPage = false;
+                updatePullEnabled(url);
+                // Saat refresh dari tarikan, spinner sudah tampil: jangan dobel indikator.
+                if (!swipeRefresh.isRefreshing()) {
+                    progressBar.setVisibility(View.VISIBLE);
+                }
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                view.evaluateJavascript(PULL_GUARD_JS, null);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 progressBar.setVisibility(View.GONE);
+                swipeRefresh.setRefreshing(false);
+                view.evaluateJavascript(PULL_GUARD_JS, null);
                 CookieManager.getInstance().flush(); // simpan sesi login
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                updatePullEnabled(url);
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
+                    swipeRefresh.setRefreshing(false);
                     errorView.setVisibility(View.VISIBLE);
                 }
             }
@@ -160,6 +204,34 @@ public class MainActivity extends Activity {
                 openExternally(Uri.parse(url));
             }
         });
+    }
+
+    private void setupPullToRefresh() {
+        swipeRefresh.setColorSchemeColors(BRAND);
+        swipeRefresh.setOnRefreshListener(() -> {
+            errorView.setVisibility(View.GONE);
+            webView.reload();
+        });
+        // Refresh hanya kalau halaman sudah di paling atas dan sentuhan tidak di modal/keypad.
+        swipeRefresh.setOnChildScrollUpCallback((parent, child) ->
+                webView.getScrollY() > 0 || pullBlockedByPage);
+        webView.addJavascriptInterface(new PageBridge(), "ETApp");
+    }
+
+    /** Di halaman form (tambah/edit), refresh akan menghapus isian: matikan. */
+    private void updatePullEnabled(String url) {
+        if (url == null) return;
+        String path = Uri.parse(url).getPath();
+        boolean isForm = path != null && (path.endsWith("/create") || path.endsWith("/edit"));
+        swipeRefresh.setEnabled(!isForm);
+    }
+
+    /** Jembatan kecil dari halaman web ke aplikasi. Hanya halaman situs sendiri yang dimuat. */
+    private final class PageBridge {
+        @JavascriptInterface
+        public void setPullBlocked(boolean blocked) {
+            pullBlockedByPage = blocked;
+        }
     }
 
     private void setupBackNavigation() {
