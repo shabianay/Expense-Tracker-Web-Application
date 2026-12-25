@@ -13,6 +13,7 @@ Aplikasi pencatatan pemasukan dan pengeluaran berbasis Laravel. Project ini dibu
 - Kelola kategori income dan expense
 - Reorder kategori
 - Grafik breakdown kategori dan tren bulanan
+- Laporan tahunan: total setahun, grafik & tabel per bulan, kategori setahun, export CSV setahun
 - Export transaksi bulanan ke CSV
 - Tampilan responsive/mobile-first menggunakan Tailwind CSS
 

@@ -31,5 +31,6 @@ Route::middleware('auth')->group(function () {
     Route::resource('categories', CategoryController::class);
     Route::post('/categories/reorder', [CategoryController::class, 'reorder'])->name('categories.reorder');
     Route::get('/charts', [ChartController::class, 'index'])->name('charts.index');
+    Route::get('/charts/yearly', [ChartController::class, 'yearly'])->name('charts.yearly');
     Route::get('/export', [ExportController::class, 'export'])->name('export');
 });

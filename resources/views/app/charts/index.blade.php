@@ -32,6 +32,12 @@
             </div>
         </div>
 
+        @include('app.charts.partials.period-toggle', [
+            'active' => 'monthly',
+            'monthlyUrl' => route('charts.index', ['month' => $month, 'type' => $type]),
+            'yearlyUrl' => route('charts.yearly', ['year' => substr($month, 0, 4), 'type' => $type]),
+        ])
+
         {{-- Summary Cards --}}
         <div class="px-5 pt-5 grid grid-cols-2 gap-3">
             <div class="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
@@ -70,22 +76,7 @@
         {{-- Categories --}}
         <div class="px-5 pt-5 pb-8">
             <div class="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 space-y-3">
-            @foreach ($categoryBreakdown as $cat)
-                <div class="flex items-center gap-3">
-                    <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs"
-                        style="background-color: {{ $cat['color'] }}">@include('components.category-icon', ['icon' => $cat['icon'] ?? 'circle'])</div>
-                    <div class="flex-1">
-                        <div class="flex justify-between text-sm mb-1">
-                            <span class="text-gray-700 font-medium">{{ $cat['name'] }}</span>
-                            <span class="text-gray-500 font-bold">Rp {{ number_format($cat['amount'], 0, ',', '.') }}</span>
-                        </div>
-                        <div class="w-full bg-gray-100 rounded-full h-1.5">
-                            <div class="h-1.5 rounded-full"
-                                style="width: {{ $cat['percentage'] }}%; background-color: {{ $cat['color'] }}"></div>
-                        </div>
-                    </div>
-                </div>
-            @endforeach
+                @include('app.charts.partials.category-list')
             </div>
         </div>
     </div>
