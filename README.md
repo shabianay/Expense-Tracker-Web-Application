@@ -129,61 +129,47 @@ npm run dev
 npm run build
 ```
 
-## Deploy ke Hosting
+## Deploy ke Server
+
+Website berjalan di hosting DirectAdmin:
+
+```text
+~/domains/expensetracker.my.id/              clone repo ini (+ .env, storage/, vendor/)
+~/domains/expensetracker.my.id/public_html/  document root, salinan isi public/
+```
 
 ### Otomatis (GitHub Actions)
 
-Setiap push ke `main` otomatis di-deploy oleh `.github/workflows/deploy.yml`:
-test, build paket (script yang sama dengan deploy manual), lalu upload ke `htdocs` lewat FTP.
-Hanya file yang berubah yang di-upload. Kalau test gagal, website tidak disentuh.
+Setiap push ke `main` di-deploy oleh `.github/workflows/deploy.yml`:
+
+1. **Test** di SQLite dan MariaDB 11.4 (sama dengan produksi). Kalau gagal, server tidak disentuh.
+2. **Build** CSS/JS dan `vendor/` tanpa paket dev (server memakai Node 18 dan PHP tanpa `proc_open`).
+3. **Deploy lewat SSH** (`scripts/deploy/remote-deploy.sh`): maintenance mode, simpan perubahan
+   yang dibuat langsung di server ke `~/deploy-backups/`, `git reset` ke commit yang lolos test,
+   ganti `vendor/`, salin `public/` ke `public_html/`, `migrate`, `optimize`, online lagi.
+   Kalau ada langkah yang gagal, website tetap dinaikkan kembali (tidak tertahan di maintenance).
+
 Perubahan yang hanya menyentuh `android/` atau file `.md` tidak memicu deploy.
 
-Setup sekali di GitHub, **Settings > Secrets and variables > Actions**:
+**Jangan edit file langsung di server**: deploy berikutnya akan menimpanya
+(cadangannya tetap tersimpan di `~/deploy-backups/`). Ubah di repo lalu push.
 
-| Jenis | Nama | Isi |
-|---|---|---|
-| Secret | `FTP_SERVER` | Host FTP dari panel hosting |
-| Secret | `FTP_USERNAME` | Username FTP |
-| Secret | `FTP_PASSWORD` | Password FTP |
-| Variable (opsional) | `FTP_SERVER_DIR` | Folder tujuan, default `htdocs/` |
-| Variable (opsional) | `FTP_PROTOCOL` | Default `ftps`; isi `ftp` kalau hosting tidak mendukung FTPS |
-| Variable (opsional) | `FTP_PORT` | Default `21` |
+Secrets di GitHub (**Settings > Secrets and variables > Actions**):
 
-Deploy manual dari GitHub: tab **Actions > Deploy website > Run workflow**. Centang *dry run* untuk
-melihat daftar file yang akan di-upload tanpa mengubah server.
+| Secret | Isi |
+|---|---|
+| `SSH_PRIVATE_KEY` | Kunci deploy; public key-nya terdaftar di DirectAdmin > SSH Keys |
+| `SSH_HOST`, `SSH_USER`, `SSH_PORT` | Alamat server SSH |
+| `SSH_KNOWN_HOSTS` | Host key server, agar koneksi hanya ke server yang benar |
 
-Catatan: migrasi database tidak dijalankan otomatis (FTP tidak bisa menjalankan `php artisan`).
-
-### Manual
-
-Di hosting, seluruh Laravel ditaruh di dalam `htdocs`. Paket siap-upload dibuat dengan satu perintah:
-
-```bash
-npm run deploy:package
-```
-
-Script `scripts/build-deploy.ps1` akan:
-
-1. Menjalankan test (deploy batal kalau ada yang gagal)
-2. Build CSS/JS
-3. Menyalin aplikasi tanpa `.env`, database, log, dan file development
-4. `composer install --no-dev` dengan autoloader teroptimasi
-5. Membuat cache route & event (Laravel boot lebih cepat)
-6. Menyusun `htdocs`: `index.php` + `.htaccess` (blokir akses ke `vendor/`, `storage/`, `.env`, dll. dan cache browser untuk aset)
-7. Memeriksa paket dan menjalankan smoke test di server PHP lokal
-
-Hasil: `dist-web/htdocs/` dan `dist-web/expense-tracker-htdocs.zip`. Upload isinya ke `htdocs` di hosting (timpa file lama).
-`.env`, database, dan isi `storage/` di server tidak ikut ditimpa.
-
-Selalu deploy lewat script ini. Jangan upload file `public/hot`: file itu membuat website memuat CSS/JS dari `localhost`.
+Deploy ulang manual: tab **Actions > Deploy website > Run workflow**. Centang *check only*
+untuk hanya mengecek koneksi dan kondisi server tanpa mengubah apa pun.
 
 Pengaturan `.env` di server yang disarankan:
 
 ```env
 APP_ENV=production
 APP_DEBUG=false
-SESSION_DRIVER=file
-CACHE_STORE=file
 ```
 
 ## Aplikasi Android
