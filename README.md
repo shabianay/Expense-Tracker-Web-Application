@@ -131,6 +131,31 @@ npm run build
 
 ## Deploy ke Hosting
 
+### Otomatis (GitHub Actions)
+
+Setiap push ke `main` otomatis di-deploy oleh `.github/workflows/deploy.yml`:
+test, build paket (script yang sama dengan deploy manual), lalu upload ke `htdocs` lewat FTP.
+Hanya file yang berubah yang di-upload. Kalau test gagal, website tidak disentuh.
+Perubahan yang hanya menyentuh `android/` atau file `.md` tidak memicu deploy.
+
+Setup sekali di GitHub, **Settings > Secrets and variables > Actions**:
+
+| Jenis | Nama | Isi |
+|---|---|---|
+| Secret | `FTP_SERVER` | Host FTP dari panel hosting |
+| Secret | `FTP_USERNAME` | Username FTP |
+| Secret | `FTP_PASSWORD` | Password FTP |
+| Variable (opsional) | `FTP_SERVER_DIR` | Folder tujuan, default `htdocs/` |
+| Variable (opsional) | `FTP_PROTOCOL` | Default `ftps`; isi `ftp` kalau hosting tidak mendukung FTPS |
+| Variable (opsional) | `FTP_PORT` | Default `21` |
+
+Deploy manual dari GitHub: tab **Actions > Deploy website > Run workflow**. Centang *dry run* untuk
+melihat daftar file yang akan di-upload tanpa mengubah server.
+
+Catatan: migrasi database tidak dijalankan otomatis (FTP tidak bisa menjalankan `php artisan`).
+
+### Manual
+
 Di hosting, seluruh Laravel ditaruh di dalam `htdocs`. Paket siap-upload dibuat dengan satu perintah:
 
 ```bash
