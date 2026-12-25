@@ -5,6 +5,15 @@
 
     RewriteEngine On
 
+    # Situs produksi: paksa HTTPS dan domain tanpa www (301). Tanpa ini http:// tetap terbuka
+    # dan login gagal (cookie sesi hanya dikirim lewat HTTPS). Dibatasi ke domain produksi
+    # supaya server lokal tidak ikut dialihkan; /.well-known/ dibiarkan untuk perpanjangan SSL.
+    RewriteCond %{HTTP_HOST} ^(www\.)?expensetracker\.my\.id$ [NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteCond %{HTTPS} !=on [OR]
+    RewriteCond %{HTTP_HOST} ^www\. [NC]
+    RewriteRule ^ https://expensetracker.my.id%{REQUEST_URI} [R=301,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
