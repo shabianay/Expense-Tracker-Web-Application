@@ -17,6 +17,50 @@ class ReceiptParser
     private const SHOPS = ['alfamart', 'alfamidi', 'indomaret', 'superindo', 'hypermart', 'transmart', 'carrefour',
         'pertamina', 'starbucks', 'mcdonalds', 'guardian', 'watsons', 'gramedia', 'miniso', 'uniqlo'];
 
+    /**
+     * Mencocokkan beberapa pembacaan foto yang sama. Nominal dianggap pasti kalau dua pembacaan
+     * sepakat, atau kalau struknya sendiri membuktikannya (lihat isProven).
+     *
+     * @param  string[]  $texts
+     * @return array{amount: ?float, date: ?string, time: ?string, merchant: ?string, amount_sure: bool}
+     */
+    public function parseReadings(array $texts): array
+    {
+        $readings = array_map(fn ($text) => $this->parse($text), array_values($texts));
+        $votes = [];
+        foreach ($readings as $i => $reading) {
+            if ($reading['amount'] !== null) {
+                $key = (string) $reading['amount'];
+                $votes[$key] = ($votes[$key] ?? 0) + ($this->isProven($texts[$i], $reading['amount']) ? 2 : 1);
+            }
+        }
+        arsort($votes); // urutan tetap untuk nilai seri: pembacaan pertama menang
+
+        $result = ['amount' => $votes ? (float) array_key_first($votes) : null];
+        // Pembacaan yang nominalnya terpilih lebih dipercaya untuk isian lainnya.
+        usort($readings, fn ($a, $b) => ($b['amount'] === $result['amount']) <=> ($a['amount'] === $result['amount']));
+        foreach (['date', 'time', 'merchant'] as $field) {
+            $result[$field] = collect($readings)->pluck($field)->first(fn ($value) => $value !== null);
+        }
+
+        $top = array_values($votes);
+        // Foto yang jauh bisa salah baca dengan cara yang sama berkali-kali (0 jadi 8).
+        $doubtful = collect($texts)->contains(fn ($text) => $this->isContradicted($text, $result['amount']));
+
+        return $result + ['amount_sure' => $top && $top[0] >= 2 && $top[0] > ($top[1] ?? 0) && ! $doubtful];
+    }
+
+    /** Total sama dengan tunai dikurangi kembalian: tiga angka yang salah baca tidak akan cocok. */
+    private function isProven(string $text, float $amount): bool
+    {
+        $lines = preg_split('/\R/u', $text);
+        [$cash, $change] = $this->cashAndChange($lines);
+        // Totalnya harus tertulis; kalau hanya hasil hitungan, tidak ada yang dibuktikan.
+        $written = array_filter($lines, fn ($line) => $this->lastNumber($line) === $amount);
+
+        return $written && $cash !== null && $change !== null && $cash - $change === $amount;
+    }
+
     /** @return array{amount: ?float, date: ?string, time: ?string, merchant: ?string} */
     public function parse(string $text): array
     {
@@ -37,8 +81,8 @@ class ReceiptParser
 
     private function total(array $lines): ?float
     {
-        // OCR sering membaca "TOTAL" sebagai "T0TAL" / "TOTA1".
-        $total = 't[o0]ta[l1i|]';
+        // OCR sering membaca "TOTAL" sebagai "T0TAL" / "TOTA1" / "TORAL".
+        $total = 't[o0][tr]a[l1i|]';
         $skip = "/\\b(sub ?-?$total|subt[o0]t|$total (item|qty|disc|diskon|hemat|barang|pcs|produk|poin|point|pajak|ppn|jual))/iu";
         $patterns = [
             "/\\b(grand ?$total|$total (bayar|pembayaran|belanja|tagihan|akhir|harga|due|amount|transaksi)|jumlah bayar|harus dibayar|amount due)/iu",
@@ -64,10 +108,26 @@ class ReceiptParser
         }
 
         // Baris total tidak terbaca: uang tunai dikurangi kembalian.
-        $cash = $this->labelled($lines, '/\b(tunai|cash|bayar)\b/iu');
-        $change = $this->labelled($lines, '/\b(kembali(an)?|change)\b/iu');
+        [$cash, $change] = $this->cashAndChange($lines);
 
         return $cash !== null && $change !== null && $cash > $change ? $cash - $change : null;
+    }
+
+    /** Tunai dan kembaliannya terbaca, tapi selisihnya bukan total ini. */
+    private function isContradicted(string $text, ?float $amount): bool
+    {
+        [$cash, $change] = $this->cashAndChange(preg_split('/\R/u', $text));
+
+        return $change !== null && $cash > $amount && $cash - $change !== $amount;
+    }
+
+    /** @return array{?float, ?float} */
+    private function cashAndChange(array $lines): array
+    {
+        return [
+            $this->labelled($lines, '/\b(tunai|cash|bayar)\b/iu'),
+            $this->labelled($lines, '/\b(kembali(an)?|change)\b/iu'),
+        ];
     }
 
     private function labelled(array $lines, string $pattern): ?float

@@ -24,6 +24,10 @@ class ReceiptScanTest extends TestCase
             ->assertOk()
             ->assertJson(['amount' => 18300, 'merchant' => 'ALFAMART', 'category_id' => $shopping->id, 'date' => null]);
 
+        $this->postJson('/receipts/parse', ['texts' => ["ALFAMART\nTOTAL 18.300", 'TOTAL 18.300']])
+            ->assertOk()
+            ->assertJson(['amount' => 18300, 'amount_sure' => true, 'merchant' => 'ALFAMART', 'category_id' => $shopping->id]);
+
         $this->get('/transactions/create')->assertOk()->assertSee('Scan struk');
     }
 
@@ -33,5 +37,6 @@ class ReceiptScanTest extends TestCase
 
         $user = User::create(['name' => 'A', 'email' => 'a@example.com', 'password' => 'password']);
         $this->actingAs($user)->postJson('/receipts/parse', [])->assertUnprocessable();
+        $this->postJson('/receipts/parse', ['texts' => []])->assertUnprocessable();
     }
 }

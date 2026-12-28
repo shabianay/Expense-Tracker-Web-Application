@@ -82,4 +82,30 @@ class ReceiptParserTest extends TestCase
             (new ReceiptParser)->parse("## 12\n31/02/2026\n01/01/2031\nBuka 07:00 - 22:00")
         );
     }
+
+    public function test_readings_vote_on_the_amount(): void
+    {
+        $parser = new ReceiptParser;
+
+        $result = $parser->parseReadings(["TOTAL 33.880\n", "INDOMARET\nTOTAL 33.800", 'TOTAL 33.800']);
+        $this->assertSame(33800.0, $result['amount']);
+        $this->assertTrue($result['amount_sure']);
+        $this->assertSame('INDOMARET', $result['merchant']);
+
+        $this->assertFalse($parser->parseReadings(['TOTAL 33.880', 'TOTAL 33.800'])['amount_sure']);
+        $this->assertNull($parser->parseReadings(['terima kasih'])['amount']);
+    }
+
+    public function test_cash_minus_change_proves_a_single_reading(): void
+    {
+        $parser = new ReceiptParser;
+
+        $this->assertTrue($parser->parseReadings(["TOTAL 33.800\nTUNAI 50.000\nKEMBALI 16.200"])['amount_sure']);
+        $this->assertFalse($parser->parseReadings(["TOTAL 33.880\nTUNAI 50.000\nKEMBALI 16.200"])['amount_sure']);
+        // Dua pembacaan sepakat, tapi tunai dan kembaliannya membantah.
+        $wrong = "TOTAL 33.880\nTUNAI 50.000\nKEMBALI 16.200";
+        $this->assertFalse($parser->parseReadings([$wrong, $wrong])['amount_sure']);
+        // Total tidak terbaca: nominal hasil hitungan tetap harus dicek pengguna.
+        $this->assertFalse($parser->parseReadings(["TUNAI 50.000\nKEMBALI 16.200"])['amount_sure']);
+    }
 }

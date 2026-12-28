@@ -185,12 +185,12 @@
                     this.scanMessage = '';
                     this.scanOk = false;
                     try {
-                        const text = await window.readReceipt(file, (percent) => { this.scanProgress = percent; });
-                        if (!text.trim()) {
-                            this.scanMessage = 'Tulisan di foto tidak terbaca. Coba foto lebih dekat dan terang.';
+                        const texts = await window.readReceipt(file, (percent) => { this.scanProgress = percent; });
+                        if (!texts.length) {
+                            this.scanMessage = 'Tulisan di foto tidak terbaca. Coba foto lebih dekat dan terang, seluruh struk masuk foto.';
                             return;
                         }
-                        const { data } = await window.axios.post(@json(route('receipts.parse', [], false)), { text: text.slice(0, 20000) });
+                        const { data } = await window.axios.post(@json(route('receipts.parse', [], false)), { texts: texts.map((text) => text.slice(0, 20000)) });
                         this.applyReceipt(data);
                     } catch (error) {
                         console.error(error);
@@ -208,8 +208,10 @@
                     if (data.date) this.date = data.date;
                     if (data.time) this.time = data.time;
                     if (data.category_id) this.categoryId = data.category_id;
-                    this.scanOk = Boolean(data.amount);
-                    this.scanMessage = data.amount
+                    this.scanOk = Boolean(data.amount && data.amount_sure);
+                    this.scanMessage = data.amount && !data.amount_sure
+                        ? 'Nominalnya kurang jelas di foto. Cocokkan dulu dengan total di struk sebelum menyimpan.'
+                        : data.amount
                         ? 'Struk terbaca. ' + (data.date ? '' : 'Tanggalnya tidak ketemu, jadi dipakai hari ini. ')
                             + 'Periksa nominal, kategori, dan tanggal sebelum menyimpan.'
                         : 'Total belanja tidak ditemukan. Isi nominalnya manual, atau foto ulang.';
