@@ -52,7 +52,29 @@
                 </details>
             </div>
 
-            <div x-show="connected && app?.permission">
+            <div x-show="connected && app?.permission && stopped">
+                <p class="font-semibold text-red-700">Pembaca notifikasi berhenti</p>
+                <p class="mt-1">Izinnya menyala, tapi HP ini menghentikan layanannya. Transaksi baru tidak tercatat sampai
+                    layanannya hidup lagi.</p>
+                <ol class="mt-2 list-decimal list-inside space-y-1">
+                    <li>Nyalakan <strong>Mulai otomatis</strong> (Autostart) untuk Expense Tracker.</li>
+                    <li>Ubah penghemat baterainya menjadi <strong>Tidak ada pembatasan</strong>.</li>
+                    <li>Kembali ke sini, lalu ketuk Sambungkan lagi.</li>
+                </ol>
+                <div class="mt-3 grid grid-cols-2 gap-2 font-semibold">
+                    <button type="button" @click="window.ETApp.openAutostartSettings()"
+                        class="rounded-xl bg-gray-100 py-3 text-gray-700 hover:bg-gray-200">Buka setelan</button>
+                    <button type="button" @click="reconnect()"
+                        class="rounded-xl bg-blue-600 py-3 text-white hover:bg-blue-700">Sambungkan lagi</button>
+                </div>
+                <p class="mt-3">Masih berhenti? Matikan lalu nyalakan lagi izinnya di
+                    <button type="button" class="text-blue-700 underline" @click="window.ETApp.openNotificationSettings()">akses
+                        notifikasi</button>, atau mulai ulang HP.</p>
+            </div>
+
+            <p x-show="connected && app?.permission && app?.running === false && !stopped">Menyambungkan pembaca notifikasi…</p>
+
+            <div x-show="connected && app?.permission && app?.running !== false">
                 <p class="font-semibold text-emerald-700">Aktif di HP ini</p>
                 <p class="mt-1" x-show="app?.pending > 0"><span x-text="app?.pending"></span> notifikasi menunggu dikirim.</p>
                 <p class="mt-1" x-show="!app?.pending">Transaksi baru muncul di sini beberapa saat setelah notifikasinya masuk.</p>
@@ -172,6 +194,9 @@
                 app: null, // status dari aplikasi Android; null di browser
                 busy: false,
                 error: '',
+                stopped: false,
+                waited: 0,
+                timer: null,
                 userId: @json(auth()->id()),
                 installs: @json($devices->pluck('install_id')),
 
@@ -183,6 +208,25 @@
                 refresh() {
                     if (document.hidden || !window.ETApp?.notificationStatus) return;
                     this.app = JSON.parse(window.ETApp.notificationStatus());
+
+                    // Aplikasi menyambung ulang sendiri saat dibuka; tunggu dulu sebelum memperingatkan.
+                    // (Versi 1.3.0 tidak mengirim "running".)
+                    clearTimeout(this.timer);
+                    if (this.connected && this.app.permission && this.app.running === false) {
+                        this.waited++;
+                        this.stopped = this.waited > 7;
+                        this.timer = setTimeout(() => this.refresh(), 2000);
+                    } else {
+                        this.waited = 0;
+                        this.stopped = false;
+                    }
+                },
+
+                reconnect() {
+                    this.waited = 0;
+                    this.stopped = false;
+                    window.ETApp.reconnectNotifications();
+                    this.refresh();
                 },
 
                 async connect() {

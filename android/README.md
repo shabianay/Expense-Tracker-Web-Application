@@ -13,6 +13,9 @@ Yang dikerjakan aplikasi sendiri (bukan website):
 Android 13+ membatasi akses notifikasi untuk aplikasi dari file APK. Kalau tombol izinnya abu-abu: Info aplikasi >
 menu titik tiga > **Izinkan setelan terbatas**.
 
+Sebagian HP (Xiaomi, OPPO, vivo) menghentikan layanan ini walau izinnya menyala. Aplikasi menyambungkannya lagi
+setiap dibuka, dan menampilkan peringatan kalau gagal. Pengguna perlu menyalakan **Mulai otomatis** (Autostart).
+
 Uji coba dengan build debug (menerima notifikasi dari `adb shell`):
 
 ```bash

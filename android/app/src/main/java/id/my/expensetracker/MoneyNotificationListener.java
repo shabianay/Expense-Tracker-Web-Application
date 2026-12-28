@@ -3,7 +3,10 @@ package id.my.expensetracker;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -21,6 +24,44 @@ import java.util.Locale;
 /** Membaca notifikasi m-banking / e-wallet dan memasukkannya ke antrean kirim. */
 public class MoneyNotificationListener extends NotificationListenerService {
 
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final long WAIT_MS = 4000;
+
+    /** Izin bisa menyala padahal layanannya mati (mis. ditolak "Mulai otomatis" Xiaomi). */
+    private static volatile boolean running = false;
+
+    static boolean isRunning() {
+        return running;
+    }
+
+    /** Sambungkan lagi kalau izinnya ada tapi layanannya mati. Aman dipanggil kapan saja. */
+    static void reconnect(Context context) {
+        Context app = context.getApplicationContext();
+        MAIN.removeCallbacksAndMessages(null);
+        // Beri waktu dulu: saat aplikasi baru dibuka, Android sering sedang menyambungkannya sendiri.
+        MAIN.postDelayed(() -> {
+            if (running || !isEnabled(app)) return;
+            ComponentName self = new ComponentName(app, MoneyNotificationListener.class);
+            requestRebind(self);
+            MAIN.postDelayed(() -> {
+                if (!running && isEnabled(app)) nudge(app, self);
+            }, WAIT_MS);
+        }, 1000);
+    }
+
+    /**
+     * requestRebind() diabaikan Android kalau layanannya tidak dilepas secara resmi. Perubahan status
+     * komponen membuat Android memeriksa ulang dan menyambungkannya. DEFAULT dan ENABLED sama-sama
+     * menyala; jangan pernah memakai DISABLED, karena Android baru langsung mencabut izinnya.
+     */
+    private static void nudge(Context app, ComponentName self) {
+        PackageManager pm = app.getPackageManager();
+        boolean isDefault = pm.getComponentEnabledSetting(self) == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+        pm.setComponentEnabledSetting(self, isDefault
+                ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+    }
+
     static boolean isEnabled(Context context) {
         String enabled = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
         if (enabled == null) return false;
@@ -34,6 +75,7 @@ public class MoneyNotificationListener extends NotificationListenerService {
     /** Setelah HP menyala lagi: ambil yang terlewat dan kirim sisa antrean. */
     @Override
     public void onListenerConnected() {
+        running = true;
         try {
             StatusBarNotification[] active = getActiveNotifications();
             if (active != null) {
@@ -43,6 +85,17 @@ public class MoneyNotificationListener extends NotificationListenerService {
             // Sebagian HP melempar SecurityException tepat setelah izin diberikan.
         }
         if (new NotificationStore(this).queue().length() > 0) SendNotificationsJob.schedule(this);
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        running = false;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        super.onDestroy();
     }
 
     @Override

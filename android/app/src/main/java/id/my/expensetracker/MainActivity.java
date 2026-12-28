@@ -299,6 +299,17 @@ public class MainActivity extends Activity {
         fileCallback = null;
     }
 
+    /** Daftar "Mulai otomatis" Xiaomi; di HP lain, halaman Info aplikasi. */
+    private void openAutostartSettings() {
+        try {
+            startActivity(new Intent().setComponent(new ComponentName("com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity")));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null)));
+        }
+    }
+
     private void openNotificationSettings() {
         Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -337,6 +348,7 @@ public class MainActivity extends Activity {
                     .put("connected", store.token() != null)
                     .put("userId", store.userId())
                     .put("permission", MoneyNotificationListener.isEnabled(MainActivity.this))
+                    .put("running", MoneyNotificationListener.isRunning())
                     .put("pending", store.queue().length())
                     .toString();
         }
@@ -351,6 +363,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void disconnectNotifications() {
             if (trustedPage) new NotificationStore(MainActivity.this).disconnect();
+        }
+
+        @JavascriptInterface
+        public void reconnectNotifications() {
+            if (trustedPage) MoneyNotificationListener.reconnect(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void openAutostartSettings() {
+            if (trustedPage) runOnUiThread(MainActivity.this::openAutostartSettings);
         }
 
         @JavascriptInterface
@@ -400,6 +422,7 @@ public class MainActivity extends Activity {
         super.onResume();
         webView.onResume();
         webView.resumeTimers();
+        if (new NotificationStore(this).token() != null) MoneyNotificationListener.reconnect(this);
     }
 
     @Override

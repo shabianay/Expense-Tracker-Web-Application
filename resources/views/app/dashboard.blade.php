@@ -114,6 +114,12 @@
             </a>
         </div>
 
+        {{-- Hanya di aplikasi Android: pencatatan otomatis yang tadinya aktif ternyata mati. --}}
+        <a x-show="recapStopped" x-cloak href="{{ route('notifications.index') }}" role="alert"
+            class="mx-5 mt-3 block rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <strong>Rekap notifikasi berhenti.</strong> Transaksi baru tidak tercatat. Ketuk untuk memperbaiki.
+        </a>
+
         {{-- Transaction List --}}
         <div class="px-5 mt-5 pb-8">
             <h2 class="text-gray-800 font-bold text-lg mb-3">Transactions</h2>
@@ -203,8 +209,23 @@
                 month: @json($month),
                 monthLabel: '',
 
+                recapStopped: false,
+
                 init() {
                     this.updateLabel();
+                    this.checkRecap();
+                    // Beri aplikasi waktu menyambung ulang sendiri dulu.
+                    document.addEventListener('visibilitychange', () => this.checkRecap());
+                },
+
+                checkRecap() {
+                    if (document.hidden || !window.ETApp?.notificationStatus) return;
+                    clearTimeout(this.recapTimer);
+                    this.recapTimer = setTimeout(() => {
+                        const app = JSON.parse(window.ETApp.notificationStatus());
+                        this.recapStopped = Boolean(app.connected && app.userId === @json(auth()->id())
+                            && (!app.permission || app.running === false));
+                    }, 15000);
                 },
 
                 updateLabel() {
