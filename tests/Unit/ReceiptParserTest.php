@@ -58,6 +58,23 @@ class ReceiptParserTest extends TestCase
         $this->assertSame(['Warung Sate Pak Budi', 84700.0], [$result['merchant'], $result['amount']]);
     }
 
+    public function test_misread_shop_name_is_fixed(): void
+    {
+        $result = (new ReceiptParser)->parse("Alfanart Jogja\nJ1. Kenangan\n18.7.2024 08:49\nTotal Rp38.000\nTunai Rp38.000\nLunas");
+
+        $this->assertSame(
+            ['amount' => 38000.0, 'date' => '2024-07-18', 'time' => '08:49', 'merchant' => 'Alfamart Jogja'],
+            $result
+        );
+    }
+
+    public function test_photo_of_only_the_bottom_has_no_shop_name(): void
+    {
+        $result = (new ReceiptParser)->parse("Total Rp38.000\nTunai Rp38.000\nLunas\nBarang yang sudah dibeli");
+
+        $this->assertSame([38000.0, null], [$result['amount'], $result['merchant']]);
+    }
+
     public function test_nothing_is_invented(): void
     {
         $this->assertSame(

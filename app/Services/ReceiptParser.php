@@ -13,6 +13,10 @@ class ReceiptParser
     private const MONTHS = ['jan' => 1, 'feb' => 2, 'mar' => 3, 'apr' => 4, 'mei' => 5, 'may' => 5, 'jun' => 6, 'jul' => 7,
         'agu' => 8, 'ags' => 8, 'aug' => 8, 'sep' => 9, 'okt' => 10, 'oct' => 10, 'nov' => 11, 'des' => 12, 'dec' => 12];
 
+    /** Toko yang sering muncul; satu huruf salah baca ("Alfanart") dibetulkan. */
+    private const SHOPS = ['alfamart', 'alfamidi', 'indomaret', 'superindo', 'hypermart', 'transmart', 'carrefour',
+        'pertamina', 'starbucks', 'mcdonalds', 'guardian', 'watsons', 'gramedia', 'miniso', 'uniqlo'];
+
     /** @return array{amount: ?float, date: ?string, time: ?string, merchant: ?string} */
     public function parse(string $text): array
     {
@@ -135,18 +139,35 @@ class ReceiptParser
     private function merchant(array $lines): ?string
     {
         foreach (array_slice($lines, 0, 6) as $line) {
+            // Sudah masuk isi struk: nama tokonya memang tidak ada di foto.
+            if (preg_match('/\b(t[o0]tal|tunai|kembali(an)?|lunas|subtotal)\b/iu', $line)) {
+                return null;
+            }
             $name = trim(preg_replace('/^[^\p{L}\d]+|[^\p{L}\d.)]+$/u', '', $line));
             $letters = preg_match_all('/\p{L}/u', $name);
             if ($letters < 4 || $letters < mb_strlen($name) * 0.6 || ! preg_match('/\p{L}{3}/u', $name)) {
                 continue; // Logo yang terbaca sebagai simbol, nomor telepon, tanggal
             }
-            if (preg_match('/^(jl|jln|jalan|telp|tel|npwp|struk|nota|receipt|invoice|selamat datang|welcome|tanggal|kasir|no)\b/iu', $name)) {
+            if (preg_match('/^(j[l1i]|jln|jalan|telp|tel|npwp|struk|nota|receipt|invoice|selamat datang|welcome|tanggal|kasir|no)\b/iu', $name)) {
                 continue;
             }
 
-            return mb_substr($name, 0, 60);
+            return mb_substr($this->fixShopName($name), 0, 60);
         }
 
         return null;
+    }
+
+    private function fixShopName(string $name): string
+    {
+        return preg_replace_callback('/\b[A-Za-z0-9]{6,}\b/', function ($m) {
+            foreach (self::SHOPS as $shop) {
+                if (levenshtein(strtolower($m[0]), $shop) === 1) {
+                    return ucfirst($shop);
+                }
+            }
+
+            return $m[0];
+        }, $name);
     }
 }
