@@ -4,6 +4,8 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -13,12 +15,15 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -33,7 +38,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import androidx.core.content.FileProvider;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
 
 /**
  * Membungkus website Expense Tracker (Laravel) dalam WebView.
@@ -62,6 +73,12 @@ public class MainActivity extends Activity {
     private View errorView;
     /** Diisi dari JavaScript (thread lain), dibaca di UI thread. */
     private volatile boolean pullBlockedByPage = false;
+    /** Halaman yang tampil benar-benar dari APP_URL; syarat untuk memakai jembatan notifikasi. */
+    private volatile boolean trustedPage = false;
+
+    private static final int REQUEST_FILE = 1;
+    private ValueCallback<Uri[]> fileCallback;
+    private Uri cameraPhoto;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -144,6 +161,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 pullBlockedByPage = false;
+                trustedPage = isAppOrigin(url);
                 updatePullEnabled(url);
                 // Saat refresh dari tarikan, spinner sudah tampil: jangan dobel indikator.
                 if (!swipeRefresh.isRefreshing()) {
@@ -183,6 +201,12 @@ public class MainActivity extends Activity {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
+            }
+
+            // <input type="file"> (scan struk): tanpa ini tombolnya tidak bereaksi di WebView.
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                return chooseImage(callback);
             }
         });
 
@@ -226,11 +250,112 @@ public class MainActivity extends Activity {
         swipeRefresh.setEnabled(!isForm);
     }
 
+    /** Pilih gambar dari galeri, atau foto langsung dengan kamera. */
+    private boolean chooseImage(ValueCallback<Uri[]> callback) {
+        if (fileCallback != null) fileCallback.onReceiveValue(null);
+        fileCallback = callback;
+
+        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*");
+        Intent chooser = Intent.createChooser(gallery, "Foto struk");
+
+        cameraPhoto = null;
+        File dir = new File(getCacheDir(), "receipts");
+        if (dir.isDirectory() || dir.mkdirs()) {
+            // Selalu file yang sama: foto struk lama tidak menumpuk di HP.
+            File photo = new File(dir, "receipt.jpg");
+            photo.delete();
+            cameraPhoto = FileProvider.getUriForFile(this, getPackageName() + ".files", photo);
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, cameraPhoto)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            camera.setClipData(ClipData.newRawUri(null, cameraPhoto));
+            if (camera.resolveActivity(getPackageManager()) != null) {
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+            }
+        }
+
+        try {
+            startActivityForResult(chooser, REQUEST_FILE);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            fileCallback = null;
+            return false;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_FILE || fileCallback == null) return;
+
+        Uri picked = null;
+        if (resultCode == RESULT_OK) {
+            // Kamera tidak mengembalikan data; fotonya ada di file yang kita sediakan.
+            picked = data != null && data.getData() != null ? data.getData() : cameraPhoto;
+        }
+        fileCallback.onReceiveValue(picked == null ? null : new Uri[]{picked});
+        fileCallback = null;
+    }
+
+    private void openNotificationSettings() {
+        Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+        if (Build.VERSION.SDK_INT >= 30) {
+            intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    new ComponentName(this, MoneyNotificationListener.class).flattenToString());
+        }
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (ActivityNotFoundException e2) {
+                Toast.makeText(this, "Buka Pengaturan > Notifikasi > Akses notifikasi", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
     /** Jembatan kecil dari halaman web ke aplikasi. Hanya halaman situs sendiri yang dimuat. */
     private final class PageBridge {
         @JavascriptInterface
         public void setPullBlocked(boolean blocked) {
             pullBlockedByPage = blocked;
+        }
+
+        // --- Rekap Notifikasi Uang (resources/views/app/notifications/index.blade.php) ---
+
+        @JavascriptInterface
+        public String notificationStatus() throws JSONException {
+            JSONObject status = new JSONObject();
+            if (!trustedPage) return status.toString();
+            NotificationStore store = new NotificationStore(MainActivity.this);
+            return status
+                    .put("installId", store.installId())
+                    .put("deviceName", (Build.MANUFACTURER + " " + Build.MODEL).trim())
+                    .put("connected", store.token() != null)
+                    .put("userId", store.userId())
+                    .put("permission", MoneyNotificationListener.isEnabled(MainActivity.this))
+                    .put("pending", store.queue().length())
+                    .toString();
+        }
+
+        @JavascriptInterface
+        public void connectNotifications(String token, int userId) {
+            if (!trustedPage || token == null || token.isEmpty()) return;
+            new NotificationStore(MainActivity.this).connect(token, userId);
+            SendNotificationsJob.schedule(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void disconnectNotifications() {
+            if (trustedPage) new NotificationStore(MainActivity.this).disconnect();
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            if (trustedPage) runOnUiThread(MainActivity.this::openNotificationSettings);
         }
     }
 
@@ -303,7 +428,17 @@ public class MainActivity extends Activity {
         String app = BuildConfig.APP_HOST;
         return host.equalsIgnoreCase(app)
                 || host.toLowerCase().endsWith("." + app.toLowerCase())
-                || app.toLowerCase().endsWith("." + host.toLowerCase()); // www. <-> tanpa www.
+                || app.equalsIgnoreCase("www." + host); // www. <-> tanpa www.
+    }
+
+    /** Skema, host, dan port sama persis dengan APP_URL. */
+    private static boolean isAppOrigin(String url) {
+        if (url == null) return false;
+        Uri page = Uri.parse(url);
+        Uri app = Uri.parse(BuildConfig.APP_URL);
+        return app.getScheme().equalsIgnoreCase(page.getScheme())
+                && app.getHost().equalsIgnoreCase(page.getHost())
+                && app.getPort() == page.getPort();
     }
 
     private void openExternally(Uri uri) {

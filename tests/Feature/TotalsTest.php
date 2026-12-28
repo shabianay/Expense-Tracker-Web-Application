@@ -111,7 +111,8 @@ class TotalsTest extends TestCase
         $charts = count(DB::getQueryLog());
 
         // Sebelum optimasi: dashboard 4 query, grafik 5 query.
-        $this->assertLessThanOrEqual(2, $dashboard);
+        // Dashboard: transaksi, kategori, dan jumlah notifikasi yang perlu ditinjau.
+        $this->assertLessThanOrEqual(3, $dashboard);
         $this->assertLessThanOrEqual(2, $charts);
     }
 }

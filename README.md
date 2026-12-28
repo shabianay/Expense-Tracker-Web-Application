@@ -15,6 +15,8 @@ Aplikasi pencatatan pemasukan dan pengeluaran berbasis Laravel. Project ini dibu
 - Grafik breakdown kategori dan tren bulanan
 - Laporan tahunan: total setahun, grafik & tabel per bulan, kategori setahun, export CSV setahun
 - Export transaksi bulanan ke CSV
+- Scan struk / nota: foto dibaca di perangkat (OCR), nominal, toko, tanggal, dan kategori terisi sendiri
+- Rekap Notifikasi Uang: aplikasi Android membaca notifikasi m-banking & e-wallet lalu mencatat transaksinya
 - Tampilan responsive/mobile-first menggunakan Tailwind CSS
 
 ## Tech Stack
@@ -204,6 +206,29 @@ php artisan up
 Backup ini tersimpan di server yang sama. Untuk cadangan di luar server, unduh sesekali
 file terbaru dari `db-backups/expensetracker/` (DirectAdmin > File Manager).
 
+## Scan Struk
+
+Tombolnya ada di halaman tambah transaksi. OCR (Tesseract.js, bahasa Indonesia) berjalan di browser;
+filenya (sekitar 5 MB, diunduh sekali saat pertama kali dipakai) dilayani dari server sendiri. Fotonya tidak
+diunggah: hanya teksnya yang dikirim ke `POST /receipts/parse` untuk dicari total, tanggal, dan tokonya
+(`app/Services/ReceiptParser.php`), dan teks itu tidak disimpan. Pengguna memeriksa dulu sebelum menyimpan.
+
+## Rekap Notifikasi Uang
+
+Hanya lewat aplikasi Android 1.3.0+ (browser tidak bisa membaca notifikasi). Halaman: `/notifications`.
+
+1. Aplikasi menyaring di HP: hanya aplikasi di daftar, menyebut nominal Rp/IDR, dan bukan kode OTP.
+2. Lolos saringan, dikirim ke `POST /api/notifications` memakai token perangkat (di server hanya hash-nya).
+   Tanpa internet, notifikasi menunggu di antrean.
+3. `app/Services/NotificationParser.php` menentukan hasilnya:
+   - **jelas**: langsung jadi transaksi, kategori ditebak (`CategoryGuesser`, juga belajar dari catatan yang sama);
+   - **ragu** (arah tidak jelas, isi saldo, nominal sama dalam 2 menit): masuk "Perlu ditinjau";
+   - **promo, tagihan, gagal**: tidak disimpan.
+
+Menambah aplikasi bank: isi nama paketnya di `config/money_apps.php` **dan** `android/.../MoneyApps.java`
+(test memastikan keduanya sama), lalu rilis APK baru. Kalau hanya aturan bacanya yang salah, cukup ubah
+`NotificationParser` dan tambahkan contoh teksnya di `tests/Unit/NotificationParserTest.php`; APK tidak perlu diganti.
+
 ## Aplikasi Android
 
 Folder `android/` berisi aplikasi Android (WebView) untuk https://expensetracker.my.id/. Lihat `android/README.md`.
@@ -248,4 +273,4 @@ Project sudah menggunakan eager loading pada relasi kategori transaksi dan index
 - `category_id`
 - `transaction_date`
 
-Query chart tren bulanan juga sudah dioptimasi agar agregasi 6 bulan dilakukan dalam satu query. Total bulan ini di dashboard dan grafik diambil dari query yang sama (dashboard & grafik masing-masing 2 query). Chart.js hanya dimuat di halaman grafik.
+Query chart tren bulanan juga sudah dioptimasi agar agregasi 6 bulan dilakukan dalam satu query. Total bulan ini di dashboard dan grafik diambil dari query yang sama (dashboard 3 query, termasuk jumlah notifikasi yang perlu ditinjau; grafik 2 query). Chart.js hanya dimuat di halaman grafik.

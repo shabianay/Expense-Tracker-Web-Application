@@ -30,6 +30,11 @@ class User extends Authenticatable
         return $this->hasMany(Category::class);
     }
 
+    public function notificationDevices()
+    {
+        return $this->hasMany(NotificationDevice::class);
+    }
+
     public function transactions()
     {
         return $this->hasMany(Transaction::class);

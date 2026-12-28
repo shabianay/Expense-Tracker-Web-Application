@@ -6,6 +6,8 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ChartController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExportController;
+use App\Http\Controllers\NotificationRecapController;
+use App\Http\Controllers\ReceiptController;
 use App\Http\Controllers\TransactionController;
 use Illuminate\Support\Facades\Route;
 
@@ -27,6 +29,16 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    // Scan struk: teks hasil OCR di perangkat -> nominal, tanggal, toko, kategori.
+    Route::post('/receipts/parse', [ReceiptController::class, 'parse'])->middleware('throttle:30,1')->name('receipts.parse');
+
+    // Rekap Notifikasi Uang
+    Route::get('/notifications', [NotificationRecapController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/devices', [NotificationRecapController::class, 'connect'])->middleware('throttle:10,1')->name('notifications.devices.store');
+    Route::delete('/notifications/devices/{device}', [NotificationRecapController::class, 'disconnect'])->name('notifications.devices.destroy');
+    Route::post('/notifications/{notification}/record', [NotificationRecapController::class, 'record'])->name('notifications.record');
+    Route::post('/notifications/{notification}/dismiss', [NotificationRecapController::class, 'dismiss'])->name('notifications.dismiss');
 
     Route::resource('transactions', TransactionController::class);
     Route::resource('categories', CategoryController::class);

@@ -32,7 +32,9 @@
                             </svg>
                         </template>
                     </button>
-                    <form method="POST" action="{{ route('logout') }}" class="inline">
+                    <form method="POST" action="{{ route('logout') }}" class="inline"
+                        {{-- Setelah logout, HP ini berhenti mengirim notifikasi ke akun ini. --}}
+                        onsubmit="window.ETApp?.disconnectNotifications?.()">
                         @csrf
                         <button type="submit" class="text-white/80 hover:text-red-200 p-2 rounded-lg hover:bg-white/10 transition-colors flex items-center" title="Logout">
                             <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -92,6 +94,24 @@
                     </div>
                 </div>
             </div>
+        </div>
+
+        {{-- Pencatatan otomatis --}}
+        <div class="px-5 mt-5 grid grid-cols-2 gap-3">
+            <a href="{{ route('transactions.create') }}"
+                class="flex items-center gap-3 bg-white rounded-xl p-3 shadow-sm hover:shadow-md transition-shadow">
+                <span class="text-2xl" aria-hidden="true">🧾</span>
+                <span class="text-sm font-semibold text-gray-800">Scan Struk</span>
+            </a>
+            <a href="{{ route('notifications.index') }}"
+                class="flex items-center gap-3 bg-white rounded-xl p-3 shadow-sm hover:shadow-md transition-shadow">
+                <span class="text-2xl" aria-hidden="true">🔔</span>
+                <span class="text-sm font-semibold text-gray-800 flex-1">Rekap Notifikasi</span>
+                @if ($reviewCount > 0)
+                    <span class="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-white"
+                        title="Perlu ditinjau">{{ $reviewCount }}</span>
+                @endif
+            </a>
         </div>
 
         {{-- Transaction List --}}

@@ -4,6 +4,22 @@ Aplikasi Android ini membuka website https://expensetracker.my.id/ di WebView.
 Data & login tetap di server Laravel, jadi setiap update website langsung terlihat di aplikasi
 tanpa perlu build APK ulang.
 
+Yang dikerjakan aplikasi sendiri (bukan website):
+
+- **Rekap Notifikasi Uang**: `MoneyNotificationListener` membaca notifikasi, `MoneyApps` menyaring,
+  `SendNotificationsJob` mengirim. Aktifkan dari menu Rekap Notifikasi di aplikasi.
+- **Foto struk**: membuka kamera / galeri untuk tombol Scan struk.
+
+Android 13+ membatasi akses notifikasi untuk aplikasi dari file APK. Kalau tombol izinnya abu-abu: Info aplikasi >
+menu titik tiga > **Izinkan setelan terbatas**.
+
+Uji coba dengan build debug (menerima notifikasi dari `adb shell`):
+
+```bash
+./gradlew assembleDebug -PAPP_URL=http://10.0.2.2:8000/   # server lokal, dari emulator
+adb shell "cmd notification post -t 'GoPay' tes 'Pembayaran Rp25.000 ke Kopi Kenangan berhasil'"
+```
+
 ## Build APK
 
 Butuh Android SDK (sudah terpasang lewat Android Studio). Dari folder `android/`:

@@ -15,6 +15,25 @@
 
         <x-form-errors />
 
+        {{-- Scan struk: foto dibaca di perangkat ini, tidak diunggah. --}}
+        <div class="px-5 pt-4">
+            <label class="flex items-center gap-3 rounded-xl border border-dashed border-blue-300 bg-blue-50 px-4 py-3 focus-within:ring-2 focus-within:ring-blue-500"
+                :class="scanning ? 'cursor-wait' : 'cursor-pointer hover:bg-blue-100'">
+                <span class="text-2xl" aria-hidden="true">🧾</span>
+                <span class="flex-1 min-w-0">
+                    <span class="block text-sm font-semibold text-blue-700"
+                        x-text="scanning ? 'Membaca struk… ' + scanProgress + '%' : 'Scan struk / nota'">Scan struk / nota</span>
+                    <span class="block text-xs text-gray-500">Foto atau pilih gambar. Fotonya tidak diunggah.</span>
+                </span>
+                <input type="file" accept="image/*" class="sr-only" :disabled="scanning" @change="scanReceipt($event)">
+            </label>
+            <div x-show="scanning" x-cloak class="mt-2 h-1 rounded-full bg-gray-200 overflow-hidden">
+                <div class="h-full bg-blue-600 transition-all" :style="`width: ${scanProgress}%`"></div>
+            </div>
+            <p x-show="scanMessage" x-cloak x-text="scanMessage" role="status" class="mt-2 text-sm"
+                :class="scanOk ? 'text-emerald-700' : 'text-red-600'"></p>
+        </div>
+
         {{-- Type Toggle --}}
         <div class="px-5 pt-4">
             <div class="flex bg-white-100 rounded-xl p-1 gap-4">
@@ -150,6 +169,50 @@
                     if (firstCategory && this.categoryId === null) {
                         this.categoryId = parseInt(firstCategory.getAttribute('x-bind@click')?.match(/\d+/)?.[0]) || null;
                     }
+                },
+
+                scanning: false,
+                scanProgress: 0,
+                scanMessage: '',
+                scanOk: false,
+
+                async scanReceipt(event) {
+                    const input = event.target;
+                    const file = input.files[0];
+                    if (!file) return;
+                    this.scanning = true;
+                    this.scanProgress = 0;
+                    this.scanMessage = '';
+                    this.scanOk = false;
+                    try {
+                        const text = await window.readReceipt(file, (percent) => { this.scanProgress = percent; });
+                        if (!text.trim()) {
+                            this.scanMessage = 'Tulisan di foto tidak terbaca. Coba foto lebih dekat dan terang.';
+                            return;
+                        }
+                        const { data } = await window.axios.post(@json(route('receipts.parse', [], false)), { text: text.slice(0, 20000) });
+                        this.applyReceipt(data);
+                    } catch (error) {
+                        console.error(error);
+                        this.scanMessage = 'Struk gagal dibaca. Periksa koneksi lalu coba lagi, atau isi manual.';
+                    } finally {
+                        this.scanning = false;
+                        input.value = ''; // foto yang sama bisa dipilih lagi
+                    }
+                },
+
+                applyReceipt(data) {
+                    this.type = 'expense';
+                    if (data.amount) this.amountStr = String(data.amount);
+                    if (data.merchant) this.note = data.merchant;
+                    if (data.date) this.date = data.date;
+                    if (data.time) this.time = data.time;
+                    if (data.category_id) this.categoryId = data.category_id;
+                    this.scanOk = Boolean(data.amount);
+                    this.scanMessage = data.amount
+                        ? 'Struk terbaca. ' + (data.date ? '' : 'Tanggalnya tidak ketemu, jadi dipakai hari ini. ')
+                            + 'Periksa nominal, kategori, dan tanggal sebelum menyimpan.'
+                        : 'Total belanja tidak ditemukan. Isi nominalnya manual, atau foto ulang.';
                 },
 
                 get displayAmount() {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MoneyNotification;
 use App\Models\Transaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -37,6 +38,8 @@ class DashboardController extends Controller
             ])
             ->values();
 
-        return view('app.dashboard', compact('month', 'totalIncome', 'totalExpense', 'balance', 'transactions'));
+        $reviewCount = MoneyNotification::where('user_id', $userId)->where('status', 'review')->count();
+
+        return view('app.dashboard', compact('reviewCount', 'month', 'totalIncome', 'totalExpense', 'balance', 'transactions'));
     }
 }

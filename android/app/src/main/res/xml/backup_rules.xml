@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Token perangkat & antrean notifikasi tidak ikut backup (Android 11 ke bawah). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="notifications.xml" />
+</full-backup-content>
