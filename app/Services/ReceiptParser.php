@@ -90,16 +90,28 @@ class ReceiptParser
             '/\b(jumlah|netto|tagihan)\b/iu',
         ];
 
+        // Struk yang memakai pemisah ribuan memakainya di semua harga; angka polos di sana salah baca.
+        $grouped = '/\d[.,] ?\d{3}(?!\d)/';
+        $strict = count(preg_grep($grouped, $lines)) >= 2;
+        $dateOrTime = '/\d[\/:]\s?\d/';
+        $read = function (string $line) use ($strict, $grouped, $dateOrTime): ?float {
+            if (($strict && ! preg_match($grouped, $line)) || preg_match($dateOrTime, $line)) {
+                return null;
+            }
+
+            return $this->lastNumber($line);
+        };
+
         foreach ($patterns as $pattern) {
             // Dari bawah: total akhir selalu setelah subtotal, diskon, dan pajak.
             for ($i = count($lines) - 1; $i >= 0; $i--) {
                 if (! preg_match($pattern, $lines[$i]) || preg_match($skip, $lines[$i])) {
                     continue;
                 }
-                $value = $this->lastNumber($lines[$i]);
+                $value = $read($lines[$i]);
                 // Angkanya kadang terbaca di baris berikutnya; baris itu tidak boleh punya label sendiri.
                 if ($value === null && isset($lines[$i + 1]) && ! preg_match('/\p{L}{3}/u', $lines[$i + 1])) {
-                    $value = $this->lastNumber($lines[$i + 1]);
+                    $value = $read($lines[$i + 1]);
                 }
                 if ($value !== null) {
                     return $value;

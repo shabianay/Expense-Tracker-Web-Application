@@ -17,14 +17,14 @@ const PASSES = [
 
 /** Membaca foto struk beberapa kali. Hasil: teks tiap pembacaan, dicocokkan di server (ReceiptParser). */
 export async function readReceipt(file, onProgress = () => {}) {
-    const bitmap = await createImageBitmap(file);
+    const photo = await loadPhoto(file);
     let worker = null;
     let done = 0;
     const steps = PASSES.length + 1;
 
     try {
-        const paper = findPaper(bitmap);
-        const pages = paper ? [flatten(bitmap, paper), bitmap] : [bitmap];
+        const { corners, only } = findPaper(photo);
+        const pages = [corners && flatten(photo, corners), only, photo].filter(Boolean).slice(0, 2);
         worker = await startWorker((percent) => onProgress(
             Math.min(99, Math.round((Math.min(done, steps - 1) * 100 + percent) / steps)),
         ));
@@ -44,13 +44,13 @@ export async function readReceipt(file, onProgress = () => {}) {
             const straight = findView(page);
             let view = straight;
             let first = await read(page, view, PASSES[0]);
-            if (!totalOf(first.text)) {
+            if (!isUpright(first.text)) {
                 // Arah baris sudah ketemu, tapi teksnya bisa terbalik (180) atau rebah (90 / 270).
                 for (const turn of [180, 90, 270]) {
                     const turned = findView(page, straight.angle + turn);
                     const other = await read(page, turned, PASSES[0]);
                     if (other.score > first.score) [view, first] = [turned, other];
-                    if (totalOf(first.text)) break;
+                    if (isUpright(first.text)) break;
                 }
             }
             readings.push(first.text);
@@ -62,7 +62,6 @@ export async function readReceipt(file, onProgress = () => {}) {
         }
         return readings.filter((text) => text.trim());
     } finally {
-        bitmap.close();
         await worker?.terminate();
     }
 }
@@ -75,6 +74,10 @@ function totalOf(text) {
         && !/sub ?-?t[o0]ta|t[o0]ta[l1i|] (item|qty|dis|hemat|barang)/i.test(row));
     return line ? numbersIn(line).at(-1) : null;
 }
+
+/** Ada total, atau beberapa kata khas struk: arah fotonya pasti sudah benar. */
+const isUpright = (text) => Boolean(totalOf(text))
+    || new Set(text.toLowerCase().match(/\b(subtotal|total|tunai|cash|kembali|kembalian|bayar|transfer|qris|debit|kasir|order|nota|waktu|tanggal|jalan|telp|npwp|terima|kasih|item)\b/g)).size >= 3;
 
 /** Total sudah pasti: sama di dua pembacaan, atau = tunai - kembalian. */
 function isConfirmed(readings) {
@@ -119,6 +122,14 @@ const startWorker = (onProgress) => new Promise((resolve, reject) => {
         },
     }).then(resolve, reject);
 });
+
+/** Foto diperkecil dulu: kamera 64 MP memakan 250 MB lebih kalau diolah utuh. */
+async function loadPhoto(file) {
+    const bitmap = await createImageBitmap(file);
+    const { canvas } = drawScaled(bitmap, Math.min(1, 3200 / Math.max(bitmap.width, bitmap.height)));
+    bitmap.close();
+    return canvas;
+}
 
 function makeCanvas(width, height) {
     const canvas = document.createElement('canvas');
@@ -174,16 +185,98 @@ function boxMean(source, width, height, radius) {
 }
 
 /**
+ * Terang kertas di tiap piksel, seolah tidak ada tulisan: titik tergelap dihapus dengan mengambil
+ * yang paling terang di sekitarnya. Tepi bayangan tetap tajam, jadi huruf di sana tidak ikut hilang.
+ */
+function paperLight(smooth, width, height) {
+    const cell = 4;
+    const columns = Math.ceil(width / cell);
+    const rows = Math.ceil(height / cell);
+    const small = new Float32Array(columns * rows);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const i = Math.floor(y / cell) * columns + Math.floor(x / cell);
+            small[i] = Math.max(small[i], smooth[y * width + x]);
+        }
+    }
+    const radius = Math.max(2, Math.round(width / 330));
+    const light = boxMean(extreme(extreme(small, columns, rows, radius, 1), columns, rows, radius, -1), columns, rows, 1);
+    const full = new Float32Array(width * height);
+    for (let y = 0; y < height; y++) {
+        const atY = Math.max(0, Math.min(rows - 1, (y + 0.5) / cell - 0.5));
+        const top = Math.floor(atY) * columns;
+        const bottom = Math.min(rows - 1, Math.floor(atY) + 1) * columns;
+        for (let x = 0; x < width; x++) {
+            const atX = Math.max(0, Math.min(columns - 1, (x + 0.5) / cell - 0.5));
+            const left = Math.floor(atX);
+            const right = Math.min(columns - 1, left + 1);
+            const partX = atX - left;
+            const partY = atY % 1;
+            full[y * width + x] = (light[top + left] * (1 - partX) + light[top + right] * partX) * (1 - partY)
+                + (light[bottom + left] * (1 - partX) + light[bottom + right] * partX) * partY;
+        }
+    }
+    return full;
+}
+
+/**
  * Kegelapan tinta 0-1 relatif terhadap kertas di sekitarnya, jadi bayangan tidak berpengaruh.
  * Daerah yang jauh lebih gelap dari kertas (meja, jari) dianggap kosong.
  */
 function inkMap({ gray, width, height }, blur) {
     const smooth = boxMean(boxMean(gray, width, height, blur), width, height, blur);
-    const around = boxMean(gray, width, height, Math.max(12, Math.round(width / 25)));
-    const paper = Float32Array.from(around).sort()[Math.floor(around.length * 0.9)];
+    const light = paperLight(smooth, width, height);
+    const paper = Float32Array.from(light).sort()[Math.floor(light.length * 0.9)];
     const ink = new Float32Array(gray.length);
     for (let i = 0; i < ink.length; i++) {
-        ink[i] = around[i] < paper * 0.45 ? 0 : Math.max(0, Math.min(1, (0.92 - smooth[i] / around[i]) * 2.5));
+        ink[i] = light[i] < paper * 0.35 ? 0 : Math.max(0, Math.min(1, (0.88 - smooth[i] / light[i]) * 2.5));
+    }
+    // Tinta pudar ditebalkan sampai sehitam struk biasa.
+    const strokes = ink.filter((value) => value > 0.15).sort();
+    const gain = Math.max(1, Math.min(3, 0.95 / (strokes[Math.floor(strokes.length * 0.7)] ?? 1)));
+    return ink.map((value) => Math.min(1, value * gain));
+}
+
+/**
+ * Menyisakan coretan seukuran huruf. Yang terlalu besar (tepi meja, bayangan, logo) dan garis
+ * putus-putus pemisah dibuang: keduanya membuat baris di dekatnya salah baca.
+ */
+function keepLetters(ink, width, height, tallest) {
+    const seen = new Uint8Array(ink.length);
+    const dashes = [];
+    const erase = (members) => {
+        for (const i of members) {
+            for (const near of [i, i - 1, i + 1, i - width, i + width]) if (ink[near] < 0.25 || near === i) ink[near] = 0;
+        }
+    };
+    for (let start = 0; start < ink.length; start++) {
+        if (seen[start] || ink[start] < 0.25) continue;
+        const members = [start];
+        let [left, right, top, bottom] = [width, 0, height, 0];
+        seen[start] = 1;
+        for (let n = 0; n < members.length; n++) {
+            const i = members[n];
+            const x = i % width;
+            const y = (i - x) / width;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+            for (const near of [x > 0 ? i - 1 : i, x < width - 1 ? i + 1 : i, i - width, i + width]) {
+                if (near >= 0 && near < ink.length && !seen[near] && ink[near] >= 0.25) {
+                    seen[near] = 1;
+                    members.push(near);
+                }
+            }
+        }
+        const [wide, tall] = [right - left + 1, bottom - top + 1];
+        if (tall > tallest || wide > tallest * 4) erase(members);
+        else if (tall < tallest * 0.14 && wide > tall * 1.3) dashes.push({ members, x: (left + right) / 2, y: (top + bottom) / 2, wide });
+    }
+    // Tanda hubung biasa (tanggal, nomor) sendirian; garis pemisah punya tetangga di kiri dan kanannya.
+    for (const dash of dashes) {
+        const row = dashes.filter((other) => Math.abs(other.x - dash.x) < tallest * 2.5 && Math.abs(other.y - dash.y) < tallest * 0.12);
+        if (row.length >= 6) erase(dash.members);
     }
     return ink;
 }
@@ -225,18 +318,62 @@ function convexHull(points) {
     return [...half(points), ...half([...points].reverse())];
 }
 
+const turned = ([x, y], degrees) => {
+    const cos = Math.cos(degrees * Math.PI / 180);
+    const sin = Math.sin(degrees * Math.PI / 180);
+    return [x * cos + y * sin, y * cos - x * sin];
+};
+
+/** Persegi panjang miring terkecil yang memuat semua titik. */
+function tightBox(hull) {
+    let best = null;
+    for (let angle = 0; angle < 90; angle++) {
+        const points = hull.map((point) => turned(point, angle));
+        const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+        const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+        const area = (right - left) * (bottom - top);
+        if (!best || area < best.area) {
+            best = { angle, area, corners: [[left, top], [right, top], [right, bottom], [left, bottom]].map((point) => turned(point, -angle)) };
+        }
+    }
+    return best;
+}
+
 /**
- * Empat sudut kertas (koordinat foto), atau null kalau tepinya tidak jelas. Kertas adalah daerah
- * terang yang bentuknya segi empat; batas terangnya dicoba beberapa kali karena tiap meja berbeda.
+ * Membuang tonjolan: benda terang yang menempel di kertas (logam, meja putih). Pada arah sisi kertas,
+ * baris atau kolom yang jauh lebih pendek dari kertasnya bukan bagian kertas.
  */
-function findPaper(bitmap) {
-    const scale = 360 / Math.max(bitmap.width, bitmap.height);
-    const { gray, width, height } = drawScaled(bitmap, scale);
+function trimBulges(members, hull, width) {
+    const { angle } = tightBox(hull);
+    const turn = (point) => turned(point, angle).map(Math.round);
+    let points = members.map((i) => [i % width, Math.floor(i / width)]);
+    for (const axis of [0, 1]) {
+        const counts = new Map();
+        for (const point of points) {
+            const line = turn(point)[axis];
+            counts.set(line, (counts.get(line) ?? 0) + 1);
+        }
+        const sorted = [...counts.values()].sort((a, b) => a - b);
+        const usual = sorted[Math.floor(sorted.length * 0.7)];
+        points = points.filter((point) => counts.get(turn(point)[axis]) > usual * 0.55);
+    }
+    return [points, convexHull([...points])];
+}
+
+/**
+ * Kertas adalah daerah terang yang utuh; batas terangnya dicoba beberapa kali karena tiap meja berbeda.
+ * `corners`: empat sudutnya kalau berbentuk segi empat. `only`: foto yang isinya tinggal kertas,
+ * untuk kertas yang melengkung atau terpotong. Keduanya null kalau kertasnya tidak jelas.
+ */
+function findPaper(photo) {
+    const scale = 360 / Math.max(photo.width, photo.height);
+    const { gray, width, height } = drawScaled(photo, scale);
     const plain = boxMean(extreme(extreme(gray, width, height, 5, 1), width, height, 5, -1), width, height, 1); // teksnya hilang
     const sorted = Float32Array.from(plain).sort();
     const low = sorted[Math.floor(sorted.length * 0.02)];
     const high = sorted[Math.floor(sorted.length * 0.98)];
     let best = null;
+    let shape = null;
 
     for (let level = 0.3; level < 0.92; level += 0.06) {
         const limit = low + (high - low) * level;
@@ -245,13 +382,13 @@ function findPaper(bitmap) {
             if (seen[start] || plain[start] < limit) continue;
             const stack = [start];
             const edge = [];
-            let size = 0;
+            const members = [];
             seen[start] = 1;
             while (stack.length) {
                 const i = stack.pop();
                 const x = i % width;
                 const y = (i - x) / width;
-                size++;
+                members.push(i);
                 let inside = 0;
                 for (const [near, valid] of [[i - 1, x > 0], [i + 1, x < width - 1], [i - width, y > 0], [i + width, y < height - 1]]) {
                     if (!valid || plain[near] < limit) continue;
@@ -263,21 +400,63 @@ function findPaper(bitmap) {
                 }
                 if (inside < 4) edge.push([x, y]);
             }
-            if (size < plain.length * 0.06) continue;
+            if (members.length < plain.length * 0.06) continue;
 
-            const hull = convexHull(edge);
-            const hullArea = areaOf(hull);
-            const corners = [...hull];
-            while (corners.length > 4) {
-                const cost = corners.map((point, i) => areaOf([corners.at(i - 1), point, corners[(i + 1) % corners.length]]));
-                corners.splice(cost.indexOf(Math.min(...cost)), 1);
+            const outline = convexHull(edge);
+            for (const [part, hull] of [[members, outline], trimBulges(members, outline, width)]) {
+                const size = part.length;
+                const hullArea = areaOf(hull);
+                if (size < plain.length * 0.06 || size > plain.length * 0.93 || size < hullArea * 0.88) continue;
+                // Bentuk paling utuh yang menang: kalau latar ikut terbawa, tepinya jadi berlekuk.
+                const merit = Math.min(1, size / hullArea) ** 12 * size;
+                if (!shape || merit > shape.merit) shape = { merit, hull };
+
+                const corners = [...hull];
+                while (corners.length > 4) {
+                    const cost = corners.map((point, i) => areaOf([corners.at(i - 1), point, corners[(i + 1) % corners.length]]));
+                    corners.splice(cost.indexOf(Math.min(...cost)), 1);
+                }
+                const isRectangle = corners.length === 4 && areaOf(corners) > hullArea * 0.95;
+                if (isRectangle && (!best || merit > best.merit)) best = { merit, corners };
             }
-            const area = areaOf(corners);
-            const isRectangle = corners.length === 4 && size > hullArea * 0.9 && area > hullArea * 0.95;
-            if (isRectangle && area < plain.length * 0.93 && (!best || area > best.area)) best = { area, corners };
         }
     }
-    return best && best.corners.map(([x, y]) => [(x + 0.5) / scale, (y + 0.5) / scale]);
+    return {
+        corners: best && best.corners.map(([x, y]) => [(x + 0.5) / scale, (y + 0.5) / scale]),
+        only: shape && keepOnly(photo, shape.hull, plain, width, height),
+    };
+}
+
+/** Menutup semua di luar kertas dengan warna kertas di dekatnya, supaya tepinya tidak jadi garis. */
+function keepOnly(photo, hull, plain, width, height) {
+    // Sudut kertas yang gelap karena bayangan tangan ikut diambil lagi, asal bentuknya memang hampir persegi.
+    const box = tightBox(hull);
+    if (areaOf(hull) > box.area * 0.85) hull = box.corners;
+    const mask = new Float32Array(width * height);
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < mask.length; i++) {
+        const point = [i % width, Math.floor(i / width)];
+        if (!hull.every((corner, n) => cross(corner, hull[(n + 1) % hull.length], point) >= 0)) continue;
+        mask[i] = 1;
+        sum += plain[i];
+        count++;
+    }
+    const inner = extreme(mask, width, height, 2, -1);
+    const light = boxMean(plain.map((value, i) => value * inner[i]), width, height, 40);
+    const share = boxMean(inner, width, height, 40);
+    const average = sum / count;
+
+    const cover = makeCanvas(width, height);
+    const pixels = cover.context.createImageData(width, height);
+    for (let i = 0; i < mask.length; i++) {
+        pixels.data.fill(share[i] > 0.02 ? light[i] / share[i] : average, i * 4, i * 4 + 3);
+        pixels.data[i * 4 + 3] = 255 * (1 - inner[i]);
+    }
+    cover.context.putImageData(pixels, 0, 0);
+    const page = drawScaled(photo, 1);
+    page.context.drawImage(cover.canvas, 0, 0, page.width, page.height);
+    return page.canvas;
 }
 
 /** Kertas dari foto yang diambil menyamping, ditarik jadi persegi panjang tegak lurus. */
@@ -333,13 +512,13 @@ function findView(page, angle = null) {
     const scale = 800 / Math.max(page.width, page.height);
     const image = drawScaled(page, scale);
     const { width, height } = image;
-    const ink = inkMap(image, 1);
+    const ink = keepLetters(inkMap(image, 1), width, height, 45);
     const points = [];
     const border = Math.round(Math.min(width, height) * 0.03); // sisa tepi kertas bukan baris teks
     for (let y = border; y < height - border; y++) {
         for (let x = border; x < width - border; x++) {
             const weight = ink[y * width + x];
-            if (weight > 0.2) points.push(x - width / 2, y - height / 2, weight);
+            if (weight >= 0.25) points.push(x - width / 2, y - height / 2, weight);
         }
     }
     const project = (degrees, vertical) => {
@@ -373,14 +552,14 @@ function findView(page, angle = null) {
         search(angle - 0.75, angle + 0.75, 0.25);
     }
 
-    // Kotak teks: buang 0,3% tinta terluar di tiap sisi, lalu beri jarak.
+    // Kotak teks: buang 0,1% tinta terluar di tiap sisi, lalu beri jarak.
     const span = (sums) => {
         const total = sums.reduce((sum, value) => sum + value, 0);
         let from = 0;
         let to = sums.length - 1;
-        for (let sum = sums[from]; sum < total * 0.003 && from < to;) sum += sums[++from];
-        for (let sum = sums[to]; sum < total * 0.003 && to > from;) sum += sums[--to];
-        return [(from - 600 - 14) / scale, (to - 600 + 14) / scale];
+        for (let sum = sums[from]; sum < total * 0.001 && from < to;) sum += sums[++from];
+        for (let sum = sums[to]; sum < total * 0.001 && to > from;) sum += sums[--to];
+        return [(from - 600 - 20) / scale, (to - 600 + 20) / scale];
     };
     const [left, right] = span(project(angle, false));
     const [top, bottom] = span(project(angle, true));
@@ -396,7 +575,7 @@ function prepareImage(page, { angle, left, right, top, bottom }, { width, blur }
     target.context.rotate(angle * Math.PI / 180);
     target.context.drawImage(page, -page.width / 2, -page.height / 2);
     const image = withGray(target);
-    const ink = inkMap(image, blur);
+    const ink = keepLetters(inkMap(image, blur), image.width, image.height, image.width * 0.09);
     const rgba = image.pixels.data;
     for (let i = 0; i < ink.length; i++) {
         rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 255 * (1 - ink[i]);

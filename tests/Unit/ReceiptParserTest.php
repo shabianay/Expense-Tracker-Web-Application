@@ -108,4 +108,13 @@ class ReceiptParserTest extends TestCase
         // Total tidak terbaca: nominal hasil hitungan tetap harus dicek pengguna.
         $this->assertFalse($parser->parseReadings(["TUNAI 50.000\nKEMBALI 16.200"])['amount_sure']);
     }
+
+    public function test_dates_and_garbled_numbers_are_not_the_total(): void
+    {
+        $text = "1 CUIMIE ORIGINAL 19.000\nSubtotal 1 Produk 19.000\nTotal 19.000\nTransfer 19.000\nTotal Bayar";
+
+        $this->assertSame(19000.0, (new ReceiptParser)->parse("$text .\n8/12/216 15:09")['amount']);
+        $this->assertSame(19000.0, (new ReceiptParser)->parse("$text 35888 1 M")['amount']);
+        $this->assertSame(25000.0, (new ReceiptParser)->parse("KOPI 25000\nTOTAL 25000")['amount']);
+    }
 }
